@@ -536,7 +536,7 @@ test('getState reads the configured model and returns its balance', async () => 
 
   assert.deepEqual(urls, ['https://api.deepseek.com/user/balance'])
   assert.deepEqual(state.snapshots['deepseek:api']?.balances, [{ amount: 66.28, currency: 'CNY' }])
-  assert.equal(state.sources.length, 6)
+  assert.equal(state.sources.length, 7)
   assert.equal(state.sources.find(source => source.id === 'openai')?.unavailable?.reason, 'openai-public-api')
 })
 

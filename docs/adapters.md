@@ -1,6 +1,6 @@
 # 数据源适配器
 
-当前支持DeepSeek、z.ai、Kimi/Moonshot、OpenCode和Sub2API；OpenAI官方普通 API Key 仅说明余额查询限制，显式 `admin` 模式可查询组织级本月消费（不是余额）。用户排查见 [指南](https://github.com/takboo/dsh-usage-state/blob/main/docs/troubleshooting.md)，代码入口见 [架构](https://github.com/takboo/dsh-usage-state/blob/main/docs/architecture.md)，未验证项见 [待办](https://github.com/takboo/dsh-usage-state/blob/main/docs/backlog.md)。本文随npm分发。
+当前支持DeepSeek、z.ai、MiniMax M Plan、Kimi/Moonshot、OpenCode和Sub2API；OpenAI官方普通 API Key 仅说明余额查询限制，显式 `admin` 模式可查询组织级本月消费（不是余额）。用户排查见 [指南](https://github.com/takboo/dsh-usage-state/blob/main/docs/troubleshooting.md)，代码入口见 [架构](https://github.com/takboo/dsh-usage-state/blob/main/docs/architecture.md)，未验证项见 [待办](https://github.com/takboo/dsh-usage-state/blob/main/docs/backlog.md)。本文随npm分发。
 
 ## HTTP来源契约
 
@@ -17,6 +17,7 @@ HTTP401/403归auth；JSON语法错归parse，响应体超时/中断归network。
 | DeepSeek账号 | `deepseekAccount.getBalance(client)`；不构造HTTP、不读取API Key | `value`为充值钱包，`bonusWallets`为赠送钱包；同币种求和，保留toppedUp/granted，优先有余额/CNY |
 | DeepSeek API Key | GET `{base}/user/balance`，Bearer | 多币种balance_infos；优先有余额/CNY，保留赠送/充值拆分；非法total跳过，无有效行报parse |
 | z.ai Coding Plan | `/api/monitor/usage/quota/limit`，Key | 国内/国际端点与错误信封；保留5h/7d已用百分比，跳过无效窗口 |
+| MiniMax M Plan | GET `https://www.minimax.cn/v1/token_plan/remains`，Bearer；官方用量域名镜像与旧版`/v1/api/openplatform/coding_plan/remains`路径；忽略provider推理地址 | 取`model_remains[]`中`model_name=general`行；`current_*_remaining_percent`为剩余0–100，取反为已用；旧协议按`*_usage_count/ *_total_count`；`status=3`无限制不显示，`status=2`视为100%；`end_time`/`weekly_end_time`为毫秒，缺失时按`now+remains_time`推算；`base_resp.status_code≠0`时1004归auth、其余归http（官方FAQ 2026-12-04核对；无凭据探测确认错误信封，真实账户读数待验收） |
 | Kimi Code | GET `https://api.kimi.com/coding/v1/usages`，Bearer；区域镜像 | usages比例池或旧usage/limits计数；支持5h/7d/月总/编程月；仅显示实际返回窗口 |
 | Moonshot | GET `{base}/v1/users/me/balance`，Bearer | available_balance单位为人民币元，不按数值大小推测分/元 |
 | OpenCode Zen Go | GET `{base}/zen/go/usage`，Bearer及浏览器UA | rolling/weekly/monthly归一为5h/7d/30d；percent已是0–100 |

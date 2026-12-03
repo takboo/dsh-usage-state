@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- 新增 MiniMax M Plan 数据源：`minimax` / `minimax-cn` 等路由及声明 `api.minimaxi.com`、`api.minimax.io` 的自定义 provider 自动显示 5h / 7d 已用百分比与重置倒计时。额度固定从官方用量域名读取（`www.minimax.cn`，镜像 `www.minimaxi.com` / `www.minimax.io` 及旧版路径），provider 推理地址不接收密钥；`base_resp` 1004 归为凭据无效。契约依官方 M Plan FAQ（2026-12-04），真实账户验收待补。
+
 ### Engineering
 
 - 对齐共享插件工程基座 `v0.2.0-rc.1`（`5380365eedf23e199ce7e8d0cb96b183b8660a80`）：升级 `mise.toml` 接入 `setup` / `check`（含 `check:shell`）/ `verify:host` 串行 DAG，补齐 EGM L1 文档（`docs/README.md`、`docs/workflow.md`、`src/README.md`）与根 `.rgignore` 历史降噪，并由基座 `locked-run.mjs` 替代本地 `verify-engineering.mjs` 脚手架。

@@ -266,6 +266,7 @@ const PROVIDER_HINTS: ReadonlyArray<{ sourceId: string; pattern: RegExp }> = [
   // The gateway owns the balance, regardless of the model vendor in its route id.
   { sourceId: 'sub2api', pattern: /sub-?2-?api/ },
   { sourceId: 'zai', pattern: /(zai|zhipu|bigmodel|glm)/ },
+  { sourceId: 'minimax', pattern: /minimax/ },
   { sourceId: 'kimi', pattern: /(kimi|moonshot)/ },
   // Then OpenCode, and before deepseek: the Zen Go route that serves a DeepSeek model
   // is literally named `opencode-go-deepseek`, and a bare `/deepseek/` test placed any
@@ -277,6 +278,7 @@ const PROVIDER_HINTS: ReadonlyArray<{ sourceId: string; pattern: RegExp }> = [
 const HOST_HINTS: ReadonlyArray<{ sourceId: string; pattern: RegExp }> = [
   { sourceId: 'deepseek', pattern: /(^|\.)api\.deepseek\.com$/ },
   { sourceId: 'zai', pattern: /(^|\.)(api\.z\.ai|open\.bigmodel\.cn|bigmodel\.cn)$/ },
+  { sourceId: 'minimax', pattern: /(^|\.)(api\.)?(www\.)?minimaxi?\.(cn|com|io)$/ },
   { sourceId: 'kimi', pattern: /(^|\.)(api\.kimi\.(com|ai)|api\.moonshot\.(cn|ai)|moonshot\.cn)$/ },
   { sourceId: 'opencode', pattern: /(^|\.)opencode\.ai$/ },
 ]
