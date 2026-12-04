@@ -8,7 +8,7 @@
 
 ### Added
 
-- 新增 MiniMax M Plan 数据源：`minimax` / `minimax-cn` 等路由及声明 `api.minimaxi.com`、`api.minimax.io` 的自定义 provider 自动显示 5h / 7d 已用百分比与重置倒计时。额度固定从官方用量域名读取（`www.minimax.cn`，镜像 `www.minimaxi.com` / `www.minimax.io` 及旧版路径），provider 推理地址不接收密钥；`base_resp` 1004 归为凭据无效。契约依官方 M Plan FAQ（2026-12-04），真实账户验收待补。
+- 新增 MiniMax M Plan 数据源：`minimax` / `minimax-cn` 等路由及声明 `api.minimaxi.com`、`api.minimax.io` 的自定义 provider 自动显示 5h / 7d 已用百分比与重置倒计时。额度固定从官方用量域名读取（`www.minimax.cn`，镜像 `www.minimaxi.com` / `www.minimax.io` 及旧版路径），provider 推理地址不接收密钥；`base_resp` 1004 归为凭据无效。契约依官方 M Plan FAQ（2026-12-04）；同日用真实 M Plan Scale 订阅 Key 验收通过（5h 已用 1%、`end_time` 一致，周额度 `status=3` 无限制不显示），并据真实载荷修正 `remains_time` 为毫秒。
 
 ### Engineering
 

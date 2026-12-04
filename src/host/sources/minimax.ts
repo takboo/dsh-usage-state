@@ -23,7 +23,7 @@ import { SourceError, type RequestInput, type UsageRequest, type UsageSource } f
  *       model_name: 'general',                 // text models; 'video' etc. are other pools
  *       current_interval_remaining_percent,    // 0..100 REMAINING (current protocol)
  *       current_weekly_remaining_percent,
- *       remains_time, weekly_remains_time,     // seconds until the window resets
+ *       remains_time, weekly_remains_time,     // countdown until the window resets; ms in the live payload
  *       end_time, weekly_end_time,             // epoch ms of the window end
  *       current_interval_status, current_weekly_status,  // 0 inactive 1 active 2 exhausted 3 unlimited
  *       current_interval_total_count, current_interval_usage_count,  // legacy counts
@@ -121,13 +121,21 @@ function usedPercentOf(row: Record<string, unknown>, prefix: 'current_interval' 
   return undefined
 }
 
-/** Window end: an absolute instant when the row has one, else `now` plus the countdown. */
+/** The longest window MiniMax reports is 7 days; a countdown larger than that in seconds is milliseconds. */
+const MAX_WINDOW_SECONDS = 7 * 24 * 3600
+
+/**
+ * Window end: an absolute instant when the row has one, else `now` plus the countdown.
+ * The live payload (2026-12-04, M Plan Scale) reports `remains_time` in milliseconds
+ * (3884753 for an `end_time` 3.9e6 ms away); older clients document seconds, so a
+ * value that cannot be seconds for a <=7-day window is read as milliseconds.
+ */
 function resetsAtOf(row: Record<string, unknown>, endTimeKey: string, remainsKey: string, now: number | undefined): number | undefined {
   const end = normalizeResetAt(row[endTimeKey])
   if (end !== undefined) return end
   const remains = toFiniteNumber(row[remainsKey])
   if (remains === undefined || remains < 0 || now === undefined) return undefined
-  return Math.round(now + remains * 1000)
+  return Math.round(now + (remains > MAX_WINDOW_SECONDS ? remains : remains * 1000))
 }
 
 /** The text-model pool is the one a coding session draws from; other pools are informational. */

@@ -113,6 +113,50 @@ test('minimax derives the reset instant from the countdown when the row has no e
   ])
 })
 
+test('minimax reads the live Scale-plan payload: 5h window, unlimited week hidden, ms countdown ignored next to end_time', () => {
+  // Shape captured from a real account on 2026-12-04; instants and counts are the
+  // account's own, nothing in here identifies it.
+  const live = {
+    base_resp: { status_code: 0, status_msg: 'success' },
+    model_remains: [
+      {
+        model_name: 'general',
+        start_time: 1796331600000,
+        end_time: 1796349600000,
+        remains_time: 3884753,
+        current_interval_total_count: 0,
+        current_interval_usage_count: 0,
+        current_interval_remaining_percent: 99,
+        current_interval_status: 1,
+        current_weekly_total_count: 0,
+        current_weekly_usage_count: 0,
+        weekly_end_time: 1796572800000,
+        weekly_remains_time: 227084753,
+        current_weekly_remaining_percent: 100,
+        current_weekly_status: 3,
+      },
+      {
+        model_name: 'video',
+        end_time: 1796400000000,
+        remains_time: 54284753,
+        current_interval_remaining_percent: 100,
+        current_weekly_remaining_percent: 100,
+        current_weekly_status: 1,
+      },
+    ],
+  }
+  const now = 1796345715247
+  assert.deepEqual(minimax.parse(live, 'coding-plan', { mode: 'coding-plan', apiKey: 'k', now }), {
+    balances: [],
+    windows: [{ id: '5h', usedPercent: 1, resetsAt: 1796349600000 }],
+  })
+  // Without end_time the countdown is 3884753 ms away, matching end_time - now to the second.
+  const row = { ...live.model_remains[0], end_time: undefined }
+  delete row.end_time
+  const withoutEnd = minimax.parse({ model_remains: [row] }, 'coding-plan', { mode: 'coding-plan', apiKey: 'k', now })
+  assert.equal(withoutEnd.windows[0]?.resetsAt, now + 3884753)
+})
+
 test('minimax reads the legacy request-count protocol and the exhausted status', () => {
   const reading = minimax.parse(
     {
