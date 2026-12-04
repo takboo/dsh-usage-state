@@ -54,6 +54,11 @@ test('minimax ignores an inference host but honours a pinned quota endpoint', ()
     minimax.request({ mode: 'coding-plan', apiKey: 'k', baseUrl: 'https://api.minimaxi.com/anthropic' }).url,
     'https://www.minimax.cn/v1/token_plan/remains',
   )
+  // An inference host only picks the region.
+  assert.equal(
+    minimax.request({ mode: 'coding-plan', apiKey: 'k', baseUrl: 'https://api.minimax.io/anthropic' }).url,
+    'https://www.minimax.io/v1/token_plan/remains',
+  )
   // An official quota host the provider declared is used as the primary.
   assert.equal(
     minimax.request({ mode: 'coding-plan', apiKey: 'k', baseUrl: 'https://www.minimax.io' }).url,

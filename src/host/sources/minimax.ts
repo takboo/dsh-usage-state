@@ -47,12 +47,29 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined
 }
 
-/** The endpoint to ask: an explicit choice wins, then an official quota host the provider declared, then China. */
+/**
+ * The quota host for a provider-declared endpoint: an official quota host is used as
+ * is; an inference host only picks the region (minimax.io is the international site,
+ * minimaxi.com the mainland one) so a regional key is not tried on the wrong site first.
+ */
+function quotaHostOf(declared: string): string | undefined {
+  if (QUOTA_HOSTS.has(declared)) return declared
+  let hostname: string
+  try {
+    hostname = new URL(declared).hostname
+  } catch {
+    return undefined
+  }
+  if (/(^|\.)minimax\.io$/.test(hostname)) return GLOBAL_BASE_URL
+  if (/(^|\.)minimaxi?\.(com|cn)$/.test(hostname)) return CN_BASE_URL
+  return undefined
+}
+
+/** The endpoint to ask: an explicit choice wins, then the region the provider declared, then China. */
 function quotaBaseUrl(input: RequestInput): string {
   const declared = normalizeBaseUrl(input.baseUrl)
   if (input.pinnedBaseUrl === true && declared !== undefined) return declared
-  if (declared !== undefined && QUOTA_HOSTS.has(declared)) return declared
-  return CN_BASE_URL
+  return (declared === undefined ? undefined : quotaHostOf(declared)) ?? CN_BASE_URL
 }
 
 function quotaRequest(baseUrl: string, path: string, apiKey: string): UsageRequest {
