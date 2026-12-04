@@ -67,6 +67,7 @@ DSH0.1使用历史版本0.3.2；该版本不适配0.2。0.4.0有RPC挂载缺陷�
 | DeepSeek账号登录 | CNY/USD充值与赠送余额 | — | Harness当前登录账号 |
 | OpenAI官方 | 普通密钥无余额接口；显式 Admin 模式显示组织级本月 USD 消费（非余额） | — | 手动独立 adminKeyRef；自动不读取密钥 |
 | z.ai / 智谱GLM | — | 5h / 7d已用% | ZAI_API_KEY等 |
+| MiniMax M Plan | — | 5h / 7d已用% | MINIMAX_API_KEY等 |
 | Kimi / Moonshot | 人民币余额 | Kimi Code订阅窗口 | MOONSHOT_API_KEY / KIMI_CODING_API_KEY |
 | OpenCode Zen Go | — | 5h / 7d / 30d已用% | OPENCODE_GO_API_KEY / OPENCODE_API_KEY |
 | Sub2API | 余额或key配额 | 按实例响应，如5h / 1d / 7d / 30d | SUB2API_API_KEY及实例地址 |
@@ -82,6 +83,8 @@ DSH0.1使用历史版本0.3.2；该版本不适配0.2。0.4.0有RPC挂载缺陷�
 官方来源优先按解析后的精确主机名 `api.openai.com` 识别，不按模型名、OpenAI 协议或字符串包含关系判断；第三方兼容平台仍按其余额协议接入。Admin 请求另有更严格的安全策略：固定 `https://api.openai.com/v1/organization/costs`、拒绝重定向，不使用 HTTP、自定义端口、网关／端点覆盖。若要将网关模型路由显式关联到官方组织消费，需手动选 OpenAI 来源，不能自动推断二者账户相同。换凭据或 UTC 跨月清除旧消费；同身份同月刷新失败才保留旧值。当前每个 source+mode 仍只有首个有效供应商拥有目标，不代表独立多组织支持。
 
 Kimi Code 的 `kimi-code`、`kimi-coding`、`kimi-for-coding` provider，以及声明 `api.kimi.com` / `api.kimi.ai` 的自定义 provider，会自动读取套餐用量。支持 5h、7d、月总额度及编程月用量，仅展示账户实际返回的窗口。Moonshot 国内/国际 API 继续显示人民币余额；可在设置中显式选择模式。
+
+MiniMax 的 `minimax`、`minimax-cn`、`minimax-global` 等 provider，以及声明 `api.minimaxi.com` / `api.minimax.io` 的自定义 provider，会自动读取 M Plan 套餐的 5h / 7d 已用百分比与重置倒计时。额度接口固定在官方用量域名（`www.minimax.cn`，失败时尝试 `www.minimaxi.com` / `www.minimax.io` 与旧版路径），provider 声明的推理地址不会收到密钥，除非你在设置中显式固定端点。
 
 百分比表示**已用**。z.ai的key分国内/国际区域；默认国内地址，失败可尝试镜像。当前缓存按数据源与模式合并，不能将不同密钥/实例视为已支持独立多账户。厂商端点、字段和扩展步骤见 [适配器指南](https://github.com/takboo/dsh-usage-state/blob/main/docs/adapters.md)。
 

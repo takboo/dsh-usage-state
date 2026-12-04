@@ -67,6 +67,7 @@ Version 0.4.15 introduces the plugin-row settings entry and draft workflow below
 | DeepSeek account sign-in | CNY/USD recharge and bonus balance | — | Current Harness login |
 | Official OpenAI | No ordinary-key balance API; explicit Admin mode reports organization-wide UTC-month USD spend, not balance | — | Separate manual adminKeyRef; no auto key lookup |
 | z.ai / Zhipu GLM | — | 5h / 7d used % | ZAI_API_KEY and related refs |
+| MiniMax M Plan | — | 5h / 7d used % | MINIMAX_API_KEY and related refs |
 | Kimi / Moonshot | CNY balance | Kimi Code subscription windows | MOONSHOT_API_KEY / KIMI_CODING_API_KEY |
 | OpenCode Zen Go | — | 5h / 7d / 30d used % | OPENCODE_GO_API_KEY / OPENCODE_API_KEY |
 | Sub2API | Balance or key allowance | Depends on the instance, e.g. 5h / 1d / 7d / 30d | SUB2API_API_KEY and instance URL |
@@ -82,6 +83,8 @@ Version 0.4.15 introduces the plugin-row settings entry and draft workflow below
 Official-source detection uses the exact parsed hostname `api.openai.com`, not model names, protocol compatibility, or substring matching. Third-party gateways require their own balance protocol. Admin transport is stricter: it always uses `https://api.openai.com/v1/organization/costs` with redirects rejected, ignoring HTTP/custom-port/gateway endpoint overrides. Explicitly select the OpenAI source to associate a gateway model route with official organization spend; the plugin cannot infer that these accounts match. Credential changes and UTC month rollover clear old spend; failures retain values only for the same identity and month. Only the first effective provider owns each source+mode target; this is not independent multi-organization support.
 
 Kimi Code routes `kimi-code`, `kimi-coding`, and `kimi-for-coding`, plus custom providers declaring `api.kimi.com` / `api.kimi.ai`, automatically read subscription usage. The plugin displays only returned windows: 5h, 7d, monthly total, and monthly code usage. Moonshot regional APIs retain CNY balance mode. Explicit settings take precedence.
+
+MiniMax routes such as `minimax`, `minimax-cn` and `minimax-global`, plus custom providers declaring `api.minimaxi.com` / `api.minimax.io`, automatically read the M Plan 5h / 7d used percentages and reset countdowns. Quota is read from the official usage hosts only (`www.minimax.cn`, falling back to `www.minimaxi.com` / `www.minimax.io` and the legacy path); a provider's inference endpoint never receives the key unless you pin an endpoint explicitly.
 
 Percentages mean **used**. z.ai keys belong to their China/global region; China is the default endpoint and failures may try the mirror. The current cache merges by source and mode, so separate keys/instances must not be treated as supported independent accounts. Endpoints, field semantics and extension steps are in the [adapter guide (Chinese)](https://github.com/takboo/dsh-usage-state/blob/main/docs/adapters.md).
 
