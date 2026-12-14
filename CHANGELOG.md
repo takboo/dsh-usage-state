@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [0.4.18] - 2026-12-14
+
+### Added
+
+- 显式支持 DSH `0.3.0-rc.2`：扩展 `engines.dsh` 与 `dsh-settings` peer 范围，开发依赖随宿主升到 `0.3.0-rc.2` 与 Cordis `4.2.0`，重新构建三个预构建入口。插件使用的槽位、配置表单、remote 与 RPC 契约在该宿主上未变，故无代码迁移。
+
 ### Engineering
 
 - 对齐共享插件工程基座 `v0.2.0-rc.1`（`5380365eedf23e199ce7e8d0cb96b183b8660a80`）：升级 `mise.toml` 接入 `setup` / `check`（含 `check:shell`）/ `verify:host` 串行 DAG，补齐 EGM L1 文档（`docs/README.md`、`docs/workflow.md`、`src/README.md`）与根 `.rgignore` 历史降噪，并由基座 `locked-run.mjs` 替代本地 `verify-engineering.mjs` 脚手架。
