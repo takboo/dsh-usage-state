@@ -13,6 +13,8 @@
 - `api`：以API Key查询账户余额；`account`：通过Harness当前登录账户查询余额；`coding-plan`：查询套餐窗口；`admin`：显式启用OpenAI组织级本月已报告消费。`auto`和`hidden`是配置选择，自动模式不选择Admin。
 - DeepSeek `deepseek-account` 自动使用账号余额；`deepseek-official` 使用API Key余额。账号服务负责登录、目的地址、超时与失效；账号模式忽略API Key/端点覆盖，不回退到API Key。
 - Kimi Code路由及官方Code端点自动使用套餐模式，Moonshot使用余额模式。其他来源按目录能力选默认模式，显式配置优先。
+- MiniMax 自动模式沿用官方 CLI 的密钥分流：`sk-api-` 按量密钥显示钱包余额，其余密钥显示 M Plan／Token Plan 的 5h／7d 套餐窗口；无限制窗口不显示。
+- RouterHub 路由及 `routerhub.si` 端点自动读取 `/v1/balance` 钱包余额。未识别的自定义网关不猜测为 Sub2API，保持未配置状态，由用户在高级设置中显式指定数据源。
 - 路由ID包含Sub2API时优先识别为网关来源，其中的Kimi、GLM等模型厂商名不改变余额来源；实际端点为官方 `api.openai.com` 时只显示其接口限制，不探测网关余额协议。手动来源覆盖同样用于凭据发现；未覆盖接口地址时复用供应商声明端点的origin，设置页显示继承地址，仅在有效地址缺失时要求填写。
 - OpenAI普通 API Key／自动模式仅显示余额查询能力限制及账单入口，不解析凭据、不轮询或构造零余额。仅显式 `admin` 且有效来源为OpenAI时查询组织本月已报告消费，不替代余额。来源识别使用解析后精确主机名 `api.openai.com`；Admin传输固定官方HTTPS、拒绝重定向，不继承端点覆盖或镜像。第三方兼容平台按实际端点和余额协议识别，不因OpenAI名称或模型视为官方；手动来源选择才可将网关模型关联到官方组织消费。
 - 当前每个source+mode只保留一个目标，由首个有效provider拥有；不据厂商同名断言不同密钥或实例属于同一账户。

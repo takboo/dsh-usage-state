@@ -267,6 +267,8 @@ const PROVIDER_HINTS: ReadonlyArray<{ sourceId: string; pattern: RegExp }> = [
   { sourceId: 'sub2api', pattern: /sub-?2-?api/ },
   { sourceId: 'zai', pattern: /(zai|zhipu|bigmodel|glm)/ },
   { sourceId: 'kimi', pattern: /(kimi|moonshot)/ },
+  { sourceId: 'minimax', pattern: /minimax/ },
+  { sourceId: 'routerhub', pattern: /routerhub/ },
   // Then OpenCode, and before deepseek: the Zen Go route that serves a DeepSeek model
   // is literally named `opencode-go-deepseek`, and a bare `/deepseek/` test placed any
   // earlier would claim it for the DeepSeek account.
@@ -278,7 +280,10 @@ const HOST_HINTS: ReadonlyArray<{ sourceId: string; pattern: RegExp }> = [
   { sourceId: 'deepseek', pattern: /(^|\.)api\.deepseek\.com$/ },
   { sourceId: 'zai', pattern: /(^|\.)(api\.z\.ai|open\.bigmodel\.cn|bigmodel\.cn)$/ },
   { sourceId: 'kimi', pattern: /(^|\.)(api\.kimi\.(com|ai)|api\.moonshot\.(cn|ai)|moonshot\.cn)$/ },
+  { sourceId: 'minimax', pattern: /(^|\.)(minimax\.(cn|io)|minimaxi\.com)$/ },
+  { sourceId: 'routerhub', pattern: /(^|\.)routerhub\.si$/ },
   { sourceId: 'opencode', pattern: /(^|\.)opencode\.ai$/ },
+  { sourceId: 'sub2api', pattern: /(^|\.)(sub2api\.org|pincc\.ai)$/ },
 ]
 
 /** Exact official API host only: OpenAI-compatible gateway names do not count. */
@@ -294,9 +299,14 @@ export function isOfficialOpenAIEndpoint(baseUrl: string | undefined): boolean {
 
 /**
  * Official OpenAI cannot be polled, regardless of a provider's route label.
- * Other sources keep their provider-id priority, followed by endpoint hints and
- * the self-hosted gateway fallback. A built-in OpenAI id without an endpoint is
- * informational too; a custom endpoint still belongs to its gateway.
+ * Other sources keep their provider-id priority, followed by endpoint hints.
+ * A built-in OpenAI id without an endpoint is informational too.
+ *
+ * Unknown custom endpoints return `undefined` rather than guessing Sub2API:
+ * most OpenAI-compatible relays (e.g. routerhub, one-api) do not implement
+ * `/v1/usage`, so guessing Sub2API produced a permanent 404 "fetch failed".
+ * A genuine Sub2API deployment is matched by its route id, a known Sub2API host,
+ * or an explicit `sourceId: 'sub2api'` choice in settings.
  */
 export function suggestSourceId(providerId: string, baseUrl?: string): string | undefined {
   if (isOfficialOpenAIEndpoint(baseUrl)) return 'openai'
@@ -315,5 +325,5 @@ export function suggestSourceId(providerId: string, baseUrl?: string): string | 
   for (const hint of HOST_HINTS) {
     if (hint.pattern.test(host)) return hint.sourceId
   }
-  return 'sub2api'
+  return undefined
 }

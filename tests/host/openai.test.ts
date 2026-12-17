@@ -17,15 +17,15 @@ test('official OpenAI is recognized without mistaking OpenAI-compatible gateways
   assert.equal(suggestSourceId('openai-official'), 'openai')
   assert.equal(suggestSourceId('custom', 'https://api.openai.com/v1'), 'openai')
   assert.equal(suggestSourceId('sub2api-openai', 'https://api.openai.com/v1'), 'openai')
-  assert.equal(suggestSourceId('openai', 'https://gateway.example/v1'), 'sub2api')
-  assert.equal(suggestSourceId('my-openai-gateway', 'https://gateway.example/v1'), 'sub2api')
+  assert.equal(suggestSourceId('openai', 'https://gateway.example/v1'), undefined)
+  assert.equal(suggestSourceId('my-openai-gateway', 'https://gateway.example/v1'), undefined)
   assert.equal(suggestSourceId('sub2api-openai'), 'sub2api')
   assert.equal(suggestSourceId('my-openai-gateway'), undefined)
   for (const endpoint of [
     'https://api.openai.com.evil.example/v1',
     'https://evil.api.openai.com/v1',
     'https://api.openai.com@evil.example/v1',
-  ]) assert.equal(suggestSourceId('openai', endpoint), 'sub2api')
+  ]) assert.equal(suggestSourceId('openai', endpoint), undefined)
 })
 
 test('OpenAI catalog is RPC-safe and separates explicit Admin from the normal-key limitation', () => {
@@ -60,7 +60,11 @@ test('official OpenAI has a truthful unavailable reason and no key or pollable m
 })
 
 test('a gateway override on the OpenAI provider stays owned by that gateway; an official endpoint cannot be polled as Sub2API', () => {
-  const gateway = normalizeConfig({ providers: { openai: { mode: 'api', baseUrl: 'https://gateway.example' } } })
+  // Without an explicit source, an unknown gateway is not guessed as Sub2API.
+  const unconfigured = normalizeConfig({ providers: { openai: { mode: 'api', baseUrl: 'https://gateway.example' } } })
+  assert.deepEqual(resolveTargets(unconfigured, { providers: ['openai'] }), [])
+  // Explicitly choosing Sub2API keeps the gateway owned by that provider.
+  const gateway = normalizeConfig({ providers: { openai: { mode: 'api', sourceId: 'sub2api', baseUrl: 'https://gateway.example' } } })
   assert.deepEqual(resolveTargets(gateway, { providers: ['openai'] }), [{
     key: 'sub2api:api', sourceId: 'sub2api', provider: 'openai', mode: 'api',
     baseUrl: 'https://gateway.example', baseUrlPinned: true,

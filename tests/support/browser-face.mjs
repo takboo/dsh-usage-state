@@ -58,6 +58,8 @@ export function shellModuleTable() {
   return specifier => {
     if (specifier === 'react') return react
     if (specifier === 'react/jsx-runtime') return jsxRuntime
+    if (specifier === 'react-dom') return require('react-dom')
+    if (specifier === 'react-dom/client') return require('react-dom/client')
     throw new Error(`unexpected client require: ${specifier}`)
   }
 }

@@ -20,12 +20,21 @@ test('toSourceCatalog turns adapters into plain JSON the browser can consume', (
   })
 
   assert.deepEqual(kimi?.credentialRefs, {
-    api: ['MOONSHOT_API_KEY', 'KIMI_API_KEY'],
+    api: ['MOONSHOT_API_KEY', 'MOONSHOTAI_API_KEY', 'MOONSHOTAI_CN_API_KEY', 'KIMI_API_KEY'],
     'coding-plan': ['KIMI_CODING_API_KEY', 'KIMI_API_KEY', 'MOONSHOT_API_KEY'],
   })
 
   assert.equal(sub2api?.requiresBaseUrl, true)
   assert.deepEqual(sub2api?.defaultBaseUrl, {})
+
+  assert.deepEqual(catalog.find(entry => entry.id === 'routerhub'), {
+    id: 'routerhub',
+    displayName: 'RouterHub',
+    modes: ['api'],
+    requiresBaseUrl: false,
+    defaultBaseUrl: { api: 'https://routerhub.si' },
+    credentialRefs: { api: ['ROUTERHUB_API_KEY'] },
+  })
 })
 
 test('the settings-page catalog lists OpenCode Zen Go as a coding-plan source', () => {

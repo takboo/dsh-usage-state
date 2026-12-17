@@ -2,7 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { normalizeConfig } from '../../src/shared/config.ts'
-import { providerCredentialRefs, providerEndpointHints } from '../../src/host/provider-refs.ts'
+import {
+  collectProviderCatalog,
+  deriveProviderKeyRef,
+  providerCredentialRefs,
+  providerEndpointHints,
+} from '../../src/host/provider-refs.ts'
 
 const PI_AI = {
   providers: {
@@ -23,7 +28,9 @@ test('the native DeepSeek namespace contributes only to its own provider', () =>
 })
 
 test('pi-ai discovery reads only the owner profile and never aggregates by source', () => {
-  assert.deepEqual(providerCredentialRefs({ provider: 'orcarouter', sourceId: 'sub2api', piAiSettings: PI_AI }), ['ORCAROUTER_API_KEY'])
+  const gatewayConfig = normalizeConfig({ providers: { orcarouter: { sourceId: 'sub2api' } } })
+  assert.deepEqual(providerCredentialRefs({ provider: 'orcarouter', sourceId: 'sub2api', piAiSettings: PI_AI, config: gatewayConfig }), ['ORCAROUTER_API_KEY'])
+  assert.deepEqual(providerCredentialRefs({ provider: 'orcarouter', sourceId: 'sub2api', piAiSettings: PI_AI }), [])
   assert.deepEqual(providerCredentialRefs({ provider: 'glm-coding', sourceId: 'zai', piAiSettings: PI_AI }), ['GLM_KEY'])
   assert.deepEqual(providerCredentialRefs({ provider: 'kimi-code', sourceId: 'kimi', piAiSettings: PI_AI }), ['KIMI_KEY'])
   assert.deepEqual(providerCredentialRefs({ sourceId: 'sub2api', piAiSettings: PI_AI }), [])
@@ -78,8 +85,9 @@ test('hidden, unsupported and account-mode providers do not contribute API crede
 })
 
 test('changing a provider origin cannot silently reuse its declared credential', () => {
-  assert.deepEqual(providerCredentialRefs({ provider: 'orcarouter', sourceId: 'sub2api', baseUrl: 'https://different.example', piAiSettings: PI_AI }), [])
-  assert.deepEqual(providerCredentialRefs({ provider: 'orcarouter', sourceId: 'sub2api', baseUrl: 'https://api.orcarouter.ai', piAiSettings: PI_AI }), ['ORCAROUTER_API_KEY'])
+  const config = normalizeConfig({ providers: { orcarouter: { sourceId: 'sub2api' } } })
+  assert.deepEqual(providerCredentialRefs({ provider: 'orcarouter', sourceId: 'sub2api', baseUrl: 'https://different.example', piAiSettings: PI_AI, config }), [])
+  assert.deepEqual(providerCredentialRefs({ provider: 'orcarouter', sourceId: 'sub2api', baseUrl: 'https://api.orcarouter.ai', piAiSettings: PI_AI, config }), ['ORCAROUTER_API_KEY'])
 })
 
 test('providerEndpointHints reports each configured endpoint, trimmed', () => {
@@ -114,4 +122,57 @@ test('Kimi ref filtering honors explicit modes, endpoint pins and hidden routes'
   assert.deepEqual(providerCredentialRefs({ provider: 'kimi-code', sourceId: 'kimi', mode: 'api', piAiSettings, config }), ['OVERRIDE_KEY'])
   assert.deepEqual(providerCredentialRefs({ provider: 'kimi-coding', sourceId: 'kimi', mode: 'coding-plan', piAiSettings, config }), [])
   assert.deepEqual(providerCredentialRefs({ provider: 'kimi', sourceId: 'kimi', mode: 'coding-plan', piAiSettings, config }), ['PINNED_KEY'])
+})
+
+test('pi-ai catalog defaults resolve DSH 0.3 routes whose profiles omit baseURL', () => {
+  const catalog = collectProviderCatalog()
+  const piAiSettings = { providers: {
+    'kimi-coding': { apiKeyEnv: 'KIMI_CODING_API_KEY' },
+    moonshotai: { apiKeyEnv: 'MOONSHOTAI_API_KEY' },
+    'moonshotai-cn': { apiKeyEnv: 'MOONSHOTAI_CN_API_KEY' },
+    minimax: { apiKeyEnv: 'MINIMAX_API_KEY' },
+    'minimax-cn': {},
+  } }
+  const hints = providerEndpointHints(piAiSettings, catalog, Object.keys(piAiSettings.providers))
+  assert.deepEqual(hints, {
+    'kimi-coding': 'https://api.kimi.com/coding/v1',
+    moonshotai: 'https://api.moonshot.ai/v1',
+    'moonshotai-cn': 'https://api.moonshot.cn/v1',
+    minimax: 'https://api.minimax.io/anthropic',
+    'minimax-cn': 'https://api.minimaxi.com/anthropic',
+  })
+  assert.deepEqual(providerCredentialRefs({ provider: 'kimi-coding', sourceId: 'kimi', mode: 'coding-plan', baseUrl: hints['kimi-coding'], piAiSettings, catalog }), ['KIMI_CODING_API_KEY'])
+  assert.deepEqual(providerCredentialRefs({ provider: 'moonshotai', sourceId: 'kimi', mode: 'api', baseUrl: hints.moonshotai, piAiSettings, catalog }), ['MOONSHOTAI_API_KEY'])
+  assert.deepEqual(providerCredentialRefs({ provider: 'moonshotai-cn', sourceId: 'kimi', mode: 'api', baseUrl: hints['moonshotai-cn'], piAiSettings, catalog }), ['MOONSHOTAI_CN_API_KEY'])
+  assert.deepEqual(providerCredentialRefs({ provider: 'minimax', sourceId: 'minimax', mode: 'coding-plan', baseUrl: hints.minimax, piAiSettings, catalog }), ['MINIMAX_API_KEY'])
+  assert.deepEqual(providerCredentialRefs({ provider: 'minimax-cn', sourceId: 'minimax', mode: 'coding-plan', baseUrl: hints['minimax-cn'], piAiSettings, catalog }), ['MINIMAX_CN_API_KEY'])
+  // A custom endpoint override never borrows the built-in route's credentials.
+  assert.deepEqual(providerCredentialRefs({ provider: 'moonshotai', sourceId: 'kimi', mode: 'api', baseUrl: 'https://relay.example/v1', piAiSettings, catalog }), [])
+  assert.deepEqual(providerCredentialRefs({ provider: 'minimax-cn', sourceId: 'minimax', mode: 'coding-plan', baseUrl: 'https://relay.example/anthropic', piAiSettings, catalog }), [])
+})
+
+test('live listConfigurableProviders entries extend and override the built-in pi-ai catalog', () => {
+  const catalog = collectProviderCatalog([
+    { provider: 'moonshotai', defaultBaseURL: 'https://api.moonshot.ai/custom-v1', nativeAuth: { env: ['MOONSHOT_API_KEY'], oauth: false } },
+    { provider: 'kimi-next', defaultBaseURL: 'https://api.kimi.com/coding/v2', nativeAuth: { env: ['KIMI_NEXT_KEY', ' '] } },
+    null,
+    { provider: '' },
+  ])
+  assert.equal(catalog.moonshotai?.baseUrl, 'https://api.moonshot.ai/custom-v1')
+  assert.deepEqual(catalog['kimi-next'], { baseUrl: 'https://api.kimi.com/coding/v2', env: ['KIMI_NEXT_KEY'] })
+  assert.equal(catalog['minimax-cn']?.baseUrl, 'https://api.minimaxi.com/anthropic')
+  assert.equal(deriveProviderKeyRef('minimax-cn'), 'MINIMAX_CN_API_KEY')
+})
+
+test('blank profile baseURL keeps catalog routing and http origins are never official', () => {
+  const catalog = collectProviderCatalog()
+  const piAiSettings = { providers: { 'minimax-cn': { baseURL: '  ', apiKeyEnv: 'MINIMAX_CN_API_KEY' } } }
+  assert.deepEqual(
+    providerCredentialRefs({ provider: 'minimax-cn', sourceId: 'minimax', mode: 'coding-plan', baseUrl: 'https://api.minimaxi.com/anthropic', piAiSettings, catalog }),
+    ['MINIMAX_CN_API_KEY'],
+  )
+  assert.deepEqual(
+    providerCredentialRefs({ provider: 'minimax', sourceId: 'minimax', mode: 'coding-plan', baseUrl: 'http://api.minimax.io', piAiSettings: { providers: { minimax: {} } }, catalog }),
+    [],
+  )
 })

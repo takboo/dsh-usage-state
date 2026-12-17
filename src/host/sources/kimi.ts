@@ -3,7 +3,9 @@ import { clampPercent, normalizeBaseUrl, normalizeResetAt, toFiniteNumber } from
 import { SourceError, type RequestInput, type UsageRequest, type UsageSource } from './types.ts'
 
 const MOONSHOT_BASE_URL = 'https://api.moonshot.cn'
+const MOONSHOT_GLOBAL_BASE_URL = 'https://api.moonshot.ai'
 const KIMI_CODE_BASE_URL = 'https://api.kimi.com'
+const KIMI_CODE_GLOBAL_BASE_URL = 'https://api.kimi.ai'
 /** The Kimi Code quota endpoint rejects requests without the CLI user agent. */
 const KIMI_CLI_USER_AGENT = 'KimiCLI/1.6'
 
@@ -64,8 +66,11 @@ function sortWindows(windows: Iterable<QuotaWindow>): QuotaWindow[] {
   return [...windows].sort((a, b) => (WINDOW_RANK[a.id] ?? 99) - (WINDOW_RANK[b.id] ?? 99))
 }
 
-/** `GET /v1/users/me/balance` — pay-as-you-go wallet, CNY. */
-function parseMoonshotBalance(payload: unknown): UsageReading {
+/**
+ * `GET /v1/users/me/balance` — pay-as-you-go wallet. China settles in CNY and
+ * Global (`api.moonshot.ai`) in USD; an explicit response currency wins.
+ */
+function parseMoonshotBalance(payload: unknown, input?: RequestInput): UsageReading {
   const root = asRecord(payload)
   rejectErrorEnvelope(root)
   const nested = root === undefined ? undefined : asRecord(root.data)
@@ -79,7 +84,17 @@ function parseMoonshotBalance(payload: unknown): UsageReading {
   if (value === undefined || value < 0) {
     throw new SourceError('parse', 'Moonshot balance response contains no usable balance field')
   }
-  return { balances: [{ amount: moonshotBalanceToYuan(value), currency: 'CNY' }], windows: [] }
+  const declared = root?.currency ?? nested?.currency
+  const currency = typeof declared === 'string' && declared.trim() !== ''
+    ? declared.trim().toUpperCase()
+    : (() => {
+        try {
+          return new URL(input?.baseUrl ?? '').hostname.endsWith('.moonshot.ai') ? 'USD' : 'CNY'
+        } catch {
+          return 'CNY'
+        }
+      })()
+  return { balances: [{ amount: moonshotBalanceToYuan(value), currency }], windows: [] }
 }
 
 function rejectErrorEnvelope(root: Record<string, unknown> | undefined): void {
@@ -157,7 +172,7 @@ export const kimi: UsageSource = {
   credentialRefs(mode: UsageMode): readonly string[] {
     return mode === 'coding-plan'
       ? ['KIMI_CODING_API_KEY', 'KIMI_API_KEY', 'MOONSHOT_API_KEY']
-      : ['MOONSHOT_API_KEY', 'KIMI_API_KEY']
+      : ['MOONSHOT_API_KEY', 'MOONSHOTAI_API_KEY', 'MOONSHOTAI_CN_API_KEY', 'KIMI_API_KEY']
   },
 
   defaultBaseUrl(mode: UsageMode): string {
@@ -175,10 +190,32 @@ export const kimi: UsageSource = {
         accept: 'application/json',
         ...(codingPlan ? { 'user-agent': KIMI_CLI_USER_AGENT } : {}),
       },
+      redirect: 'error',
     }
   },
 
-  parse(payload: unknown, mode: UsageMode): UsageReading {
-    return mode === 'coding-plan' ? parseKimiCodeUsage(payload) : parseMoonshotBalance(payload)
+  /** China and Global keys are not interchangeable; try the sibling official host unless pinned. */
+  fallbackRequests(input: RequestInput): readonly UsageRequest[] {
+    if (input.pinnedBaseUrl === true) return []
+    const codingPlan = input.mode === 'coding-plan'
+    const normalized = normalizeBaseUrl(input.baseUrl)
+    if (normalized !== undefined) {
+      const host = (() => {
+        try { return new URL(normalized).hostname } catch { return undefined }
+      })()
+      if (host === undefined || !/(^|\.)(api\.kimi\.(com|ai)|api\.moonshot\.(cn|ai))$/i.test(host)) return []
+    }
+    const base = normalized === undefined
+      ? (codingPlan ? KIMI_CODE_BASE_URL : MOONSHOT_BASE_URL)
+      : (codingPlan ? normalized.replace(/\/coding$/i, '') : normalized)
+    const mirror = codingPlan
+      ? (base === KIMI_CODE_GLOBAL_BASE_URL ? KIMI_CODE_BASE_URL : KIMI_CODE_GLOBAL_BASE_URL)
+      : (base === MOONSHOT_GLOBAL_BASE_URL ? MOONSHOT_BASE_URL : MOONSHOT_GLOBAL_BASE_URL)
+    if (mirror === base) return []
+    return [kimi.request({ ...input, baseUrl: mirror })]
+  },
+
+  parse(payload: unknown, mode: UsageMode, input?: RequestInput): UsageReading {
+    return mode === 'coding-plan' ? parseKimiCodeUsage(payload) : parseMoonshotBalance(payload, input)
   },
 }

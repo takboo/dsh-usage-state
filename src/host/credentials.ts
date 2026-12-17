@@ -1,4 +1,5 @@
 import type { UsageMode } from '../shared/types.ts'
+import type { ProviderLoginLookup } from './provider-login.ts'
 import type { UsageSource } from './sources/types.ts'
 
 /** What the DSH credential provider tells us about one ref. */
@@ -16,6 +17,10 @@ export interface CredentialOptions {
   preferredRefs?: readonly string[]
   /** Only probe source defaults when the endpoint is a known source origin. */
   allowDefaultRefs?: boolean
+  /** Owner route whose stored `llm-pi-ai/<provider>` login may be read (official origins only). */
+  loginProvider?: string
+  /** Host-only stored login reader. */
+  loginLookup?: ProviderLoginLookup
 }
 
 export interface ResolvedApiKey {
@@ -65,10 +70,34 @@ export async function resolveApiKey(
   options: CredentialOptions,
   lookup: CredentialLookup,
 ): Promise<ResolvedApiKey | undefined> {
-  for (const ref of orderedCredentialRefs(source, mode, options)) {
+  if (mode === 'admin') {
+    for (const ref of orderedCredentialRefs(source, mode, options)) {
+      const resolved = await lookup.resolve(ref)
+      if (resolved === undefined || resolved.value.trim() === '') continue
+      return { apiKey: resolved.value, ref, origin: resolved.source }
+    }
+    return undefined
+  }
+
+  const ownerRefs = orderedCredentialRefs(source, mode, { ...options, allowDefaultRefs: false })
+  for (const ref of ownerRefs) {
     const resolved = await lookup.resolve(ref)
     if (resolved === undefined || resolved.value.trim() === '') continue
     return { apiKey: resolved.value, ref, origin: resolved.source }
+  }
+
+  if (options.loginProvider !== undefined && options.loginLookup !== undefined) {
+    const login = await options.loginLookup.resolve(options.loginProvider)
+    if (login !== undefined) return login
+  }
+
+  if (options.allowDefaultRefs !== false) {
+    for (const ref of source.credentialRefs(mode)) {
+      if (ownerRefs.includes(ref)) continue
+      const resolved = await lookup.resolve(ref)
+      if (resolved === undefined || resolved.value.trim() === '') continue
+      return { apiKey: resolved.value, ref, origin: resolved.source }
+    }
   }
   return undefined
 }
@@ -88,18 +117,37 @@ export async function describeCredentials(
   let resolvedSource: string | undefined
   let resolvedWritable: boolean | undefined
 
-  for (const ref of orderedCredentialRefs(source, mode, options)) {
-    const described = await lookup.describe(ref)
-    const candidate: CredentialCandidate = { ref, configured: described.configured, writable: described.writable }
-    if (described.source !== undefined) candidate.source = described.source
+  const accept = (candidate: CredentialCandidate): void => {
+    if (candidates.some(existing => existing.ref === candidate.ref)) return
     candidates.push(candidate)
-
-    if (described.configured && resolvedRef === undefined) {
-      resolvedRef = ref
-      resolvedSource = described.source
-      resolvedWritable = described.writable
+    if (candidate.configured && resolvedRef === undefined) {
+      resolvedRef = candidate.ref
+      resolvedSource = candidate.source
+      resolvedWritable = candidate.writable
     }
   }
+
+  const ownerRefs = orderedCredentialRefs(source, mode, mode === 'admin' ? options : { ...options, allowDefaultRefs: false })
+  const defaultRefs = mode === 'admin' || options.allowDefaultRefs === false
+    ? []
+    : source.credentialRefs(mode).filter(ref => !ownerRefs.includes(ref))
+
+  const describeRef = async (ref: string): Promise<void> => {
+    const described = await lookup.describe(ref)
+    accept({
+      ref,
+      configured: described.configured,
+      writable: described.writable,
+      ...(described.source === undefined ? {} : { source: described.source }),
+    })
+  }
+
+  for (const ref of ownerRefs) await describeRef(ref)
+  if (mode !== 'admin' && options.loginProvider !== undefined && options.loginLookup !== undefined) {
+    const login = await options.loginLookup.describe(options.loginProvider)
+    if (login !== undefined) accept(login)
+  }
+  for (const ref of defaultRefs) await describeRef(ref)
 
   return {
     candidates,

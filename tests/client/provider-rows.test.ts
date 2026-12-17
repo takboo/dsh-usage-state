@@ -210,7 +210,7 @@ test('OpenAI offers explicit Admin mode without selecting it automatically or re
   const gateway = buildProviderRows({ models, catalog, config: configWith({ providers: {
     openai: { mode: 'admin', adminKeyRef: 'ORG_ADMIN', baseUrl: 'https://gateway.example' },
   } }) })[0]!
-  assert.equal(gateway.resolution.sourceId, 'sub2api')
+  assert.equal(gateway.resolution.sourceId, null)
   assert.equal(gateway.resolution.key, undefined)
-  assert.equal(gateway.resolution.reason, 'unsupported')
+  assert.equal(gateway.resolution.reason, 'unknown-source')
 })

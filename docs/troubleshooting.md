@@ -29,6 +29,10 @@
 | OpenAI官方提示余额查询不可用 | 这是普通 API Key 的能力限制，不是密钥无效或余额为零；可查看官方账单，或显式选择本月已消费（Admin）并设置独立 Admin 凭据。不要把 Admin Key 填进推理密钥栏、使用浏览器 token，或改成 Sub2API 绕过 |
 | 提示缺接口地址 | Sub2API优先继承供应商已有端点；先核对供应商配置及设置页的继承提示，仅在缺少地址或需要覆盖时在高级区填写实例地址 |
 | 密钥无效 | 核对产品及区域；z.ai国内/国际Key分开，OpenCode Go需要相应订阅；账号模式失效应重新登录 |
+| Kimi / Moonshot 余额或区域不符 | `kimi-coding` 读取订阅窗口（支持 API Key 或 Kimi Code OAuth 登录），`moonshotai` 读取国际站 USD 余额，`moonshotai-cn` 读取国内站 CNY 余额；DSH 0.3 未显式填写 `baseURL` 时会按内建路由目录选择对应区域 |
+| MiniMax 显示余额或套餐窗口 | `sk-api-` 按量密钥查询 `/account/query_balance`（国内 CNY／国际 USD），其他密钥查询 M Plan／Token Plan 5h／7d 窗口；Scale 等无 5h 限制的档位只显示周窗口 |
+| 自定义中转站显示“未配置” | 普通 OpenAI 兼容网关不再被自动当作 Sub2API 探测 `/v1/usage`；RouterHub（`routerhub.si`）会自动识别，其他自建 Sub2API 请在“高级 → 数据源”中手动选择 Sub2API 并保存 |
+| z.ai / GLM 提示“身份验证失败” | 用同一 Key 直接请求 `open.bigmodel.cn` 与 `api.z.ai` 的 `/api/monitor/usage/quota/limit` 核对；两侧都返回 `code: 1000` 说明 Key 已失效、被撤销或区域不匹配，需在平台后台重新生成并更新凭据 |
 | 凭据名不合法 | 使用 `OAI_USAGE_READONLY` 这类名称，须匹配 `[A-Za-z_][A-Za-z0-9_]*`；连字符、空格、中文和数字开头均不支持。设置页会阻止保存与密钥写入／清除，修正后先保存设置，无需重启 |
 | Admin 显示暂无数据，但 curl 有当日消费 | 0.4.15 已省略 `end_time=当前秒`：实测这个参数可能让 Costs API 排除当天日桶。比较请求时不要把当天桶的次日零点结束误当成未来消费；同时核对已保存的 Admin 凭据及首个有效供应商 owner。空金额行不等于零消费 |
 | Admin 出现 UTC calendar month / Organization-wide spend 提示 | 这是月份范围、查询时间与组织消费口径说明，不是错误；结束边界不包含在内，消费不是余额或当前会话费用，数据可能延迟 |

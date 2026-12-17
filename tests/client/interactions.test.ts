@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createElement as h } from 'react'
-import { act, create, type ReactTestRenderer, type ReactTestInstance } from 'react-test-renderer'
+import { act, createElement as h } from 'react'
+import { create, type ReactTestRenderer, type ReactTestInstance } from 'react-test-renderer'
 
 import { SettingsSection } from '../../src/client/SettingsSection.tsx'
 import { UsageStateClientStore } from '../../src/client/store.ts'
@@ -318,7 +318,7 @@ test('an OpenAI endpoint override can be cleared in API mode to restore the gate
   const { renderer, form, writes } = await page(context, {
     catalog: sources,
     groups: [{ id: 'relay', name: 'Relay', models: [{ id: 'm', name: 'Model' }] }],
-    value: { providers: { relay: { mode: 'api', baseUrl: 'https://api.openai.com' } } },
+    value: { providers: { relay: { mode: 'api', sourceId: 'sub2api', baseUrl: 'https://api.openai.com' } } },
     endpointHints: { relay: 'https://gateway.example' },
     report: { credentials: {} },
   })

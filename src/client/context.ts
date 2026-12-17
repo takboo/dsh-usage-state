@@ -109,6 +109,9 @@ export interface RemoteLike {
   $mount(contribution: unknown): Promise<() => void>
   usageState?: RemoteServiceLike
   credentials?: CredentialsRemoteLike
+  /** DSH 0.2.3-alpha.3+ settings controller namespace. */
+  models?: { catalog(): Promise<RemoteResult<ModelCatalogLike>> }
+  /** Pre-0.2.3-alpha.3 session controller namespace. */
   session?: { modelCatalog(): Promise<RemoteResult<ModelCatalogLike>> }
 }
 
