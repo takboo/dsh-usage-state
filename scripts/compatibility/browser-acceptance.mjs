@@ -1,6 +1,31 @@
 import assert from 'node:assert/strict'
 import { assertFixtureBalanceAboveComposer, selectFixturePro } from './engineering-web-probe.mjs'
 
+export async function recordRpcEvidence(evidence, response) {
+  try {
+    const path = new URL(response.url()).pathname
+    const isCatalog = path === '/api/models/catalog' || path === '/api/session/modelCatalog'
+    if (!isCatalog && !['/api/usageState/getState', '/api/usageState/describeCredentials', '/api/session/selectModel'].includes(path)) return
+    if (response.status() !== 200) return
+    const request = response.request().postDataJSON()
+    const body = await response.json()
+    if (body.type !== 'server-response' || request?.rpcId == null || body.rpcId !== request.rpcId || body.result?.ok !== true) return
+    const value = body.result.value
+    if (path === '/api/usageState/getState') {
+      evidence.state ||= value?.snapshots?.['deepseek:api']?.balances?.some(b => b.currency === 'CNY' && b.amount === 42.25) === true
+    } else if (path === '/api/usageState/describeCredentials') {
+      const c = value?.credentials?.['deepseek:api']
+      evidence.credentials ||= c?.configured === true && c?.source === 'file' && c?.writable === true
+    } else if (isCatalog) {
+      const group = value?.groups?.find(g => g.id === 'deepseek-official')
+      evidence.catalog ||= group?.models?.some(m => m.id === 'deepseek-flash' && m.name === 'Compatibility Flash') === true && group?.models?.some(m => m.id === 'deepseek-v4-pro' && m.name === 'Compatibility Pro') === true
+    } else if (path === '/api/session/selectModel') {
+      const selection = request.payload?.args?.request
+      evidence.selection ||= selection?.provider === 'deepseek-official' && selection?.model === 'deepseek-v4-pro'
+    }
+  } catch { /* A malformed or incomplete response cannot satisfy the assertion. */ }
+}
+
 /** Exercise the installed client through real browser/Host RPC, not test doubles. */
 export async function browserAcceptance(page, url, { timeoutMs = 60000, noticeTimeoutMs = 15000, expectDisplayMetadata = false } = {}) {
   const evidence = { state: false, credentials: false, catalog: false, selection: false }
@@ -8,31 +33,7 @@ export async function browserAcceptance(page, url, { timeoutMs = 60000, noticeTi
   page.on('request', request => {
     if (new URL(request.url()).pathname === '/api/settings/mutate') settingsWrites += 1
   })
-  page.on('response', response => {
-    const path = new URL(response.url()).pathname
-    if (!['/api/usageState/getState', '/api/usageState/describeCredentials', '/api/session/modelCatalog', '/api/session/selectModel'].includes(path)) return
-    void (async () => {
-      try {
-        if (response.status() !== 200) return
-        const request = response.request().postDataJSON()
-        const body = await response.json()
-        if (body.type !== 'server-response' || body.rpcId !== request.rpcId || body.result?.ok !== true) return
-        const value = body.result.value
-        if (path === '/api/usageState/getState') {
-          evidence.state ||= value?.snapshots?.['deepseek:api']?.balances?.some(b => b.currency === 'CNY' && b.amount === 42.25) === true
-        } else if (path === '/api/usageState/describeCredentials') {
-          const c = value?.credentials?.['deepseek:api']
-          evidence.credentials ||= c?.configured === true && c?.source === 'file' && c?.writable === true
-        } else if (path === '/api/session/modelCatalog') {
-          const group = value?.groups?.find(g => g.id === 'deepseek-official')
-          evidence.catalog ||= group?.models?.some(m => m.id === 'deepseek-flash' && m.name === 'Compatibility Flash') === true && group?.models?.some(m => m.id === 'deepseek-v4-pro' && m.name === 'Compatibility Pro') === true
-        } else if (path === '/api/session/selectModel') {
-          const selection = request.payload?.args?.request
-          evidence.selection ||= selection?.provider === 'deepseek-official' && selection?.model === 'deepseek-v4-pro'
-        }
-      } catch { /* A malformed or incomplete response cannot satisfy the assertion. */ }
-    })()
-  })
+  page.on('response', response => recordRpcEvidence(evidence, response))
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs })
   const continueButton = page.getByRole('button', { name: 'Continue', exact: true })
   if (await continueButton.waitFor({ state: 'visible', timeout: noticeTimeoutMs }).then(() => true, () => false)) await continueButton.click()
@@ -107,8 +108,9 @@ export async function browserAcceptance(page, url, { timeoutMs = 60000, noticeTi
   return evidence
 }
 
-async function waitForEvidence(evidence, names, timeoutMs) {
+export async function waitForEvidence(evidence, names, timeoutMs) {
   const deadline = Date.now() + timeoutMs
   while (!names.every(name => evidence[name]) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100))
-  assert.deepEqual(names.filter(name => !evidence[name]), [], `Missing browser RPC evidence: ${names.join(', ')}`)
+  const missing = names.filter(name => !evidence[name])
+  if (missing.length) assert.fail(`Missing browser RPC evidence: ${missing.join(', ')}`)
 }

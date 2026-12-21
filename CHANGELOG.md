@@ -26,6 +26,7 @@
 
 - 对齐共享插件工程基座 `v0.2.0-rc.1`（`5380365eedf23e199ce7e8d0cb96b183b8660a80`）：升级 `mise.toml` 接入 `setup` / `check`（含 `check:shell`）/ `verify:host` 串行 DAG，补齐 EGM L1 文档（`docs/README.md`、`docs/workflow.md`、`src/README.md`）与根 `.rgignore` 历史降噪，并由基座 `locked-run.mjs` 替代本地 `verify-engineering.mjs` 脚手架。
 - 将 DSH `0.3.0-rc.2` 纳入精确兼容候选；开发依赖对齐 `@deepseek-ai/cordis` 4.2、`@deepseek-ai/schemastery` 3.20 与 React 19 类型。
+- 修复 DSH 0.3 浏览器兼容性巡检漏记模型目录响应的问题。巡检同时识别新旧 RPC 路径，超时只列出实际缺失的证据。
 
 ## [0.4.17] - 2026-11-17
 
