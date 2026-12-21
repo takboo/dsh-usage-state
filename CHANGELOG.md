@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [0.4.18] - 2026-12-21
+
+本版 DSH 0.3 兼容迁移与 Kimi/MiniMax/RouterHub 数据源由 [@litaolemo](https://github.com/litaolemo) 在 [#55](https://github.com/takboo/dsh-usage-state/pull/55) 贡献，MiniMax 实测细节来自 [@ttxs69](https://github.com/ttxs69) 的 [#45](https://github.com/takboo/dsh-usage-state/pull/45)。
+
 ### Added
 
 - 新增 RouterHub 数据源：读取官方只读接口 `GET {base}/v1/balance`，将 `available_cents` 按美分换算为 USD 余额展示。
@@ -20,12 +24,14 @@
 - 补齐 pi-ai 内建路由目录端点（来自 `llm.listConfigurableProviders()` 及 pi-ai 1.9 基线）：DSH 设置页只写 `apiKeyEnv` 而未写 `baseURL` 时，`moonshotai` 不再误用国内余额地址，`minimax` / `minimax-cn` 不再落入未知来源；凭据发现同时识别 DSH 设置页派生的 `<ROUTE>_API_KEY` 与 pi-ai 原生环境变量。
 - Moonshot 国际站（`api.moonshot.ai`）与 MiniMax 国际站（`api.minimax.io`）在响应未显式携带币种时按 USD 解析（含国内主站鉴权失败后镜像回退成功的路径），不再硬编码为 CNY；Kimi／Moonshot 在未固定端点且非自定义 origin 时支持国内／国际官方镜像回退。
 - 已显式声明 `apiKeyEnv`（或插件内 `apiKeyRef`）但缺值时，与 pi-ai 语义一致地报未配置，不再回退到同路由的托管登录记录。
+- 自定义 `baseURL` 时官方密钥不再回退发往自定义 origin（凭据边界修复）：内建 pi-ai 路由配置自定义 `baseURL` 且未声明 `apiKeyEnv` 时，禁止回退使用官方适配器目录环境变量与派生 `<ROUTE>_API_KEY`。
 - 设置页凭据面板仅校验用户手填的凭据名覆盖，不再把宿主只读登录记录 `llm-pi-ai/<provider>` 误报为非法凭据名。
 
 ### Engineering
 
 - 对齐共享插件工程基座 `v0.2.0-rc.1`（`5380365eedf23e199ce7e8d0cb96b183b8660a80`）：升级 `mise.toml` 接入 `setup` / `check`（含 `check:shell`）/ `verify:host` 串行 DAG，补齐 EGM L1 文档（`docs/README.md`、`docs/workflow.md`、`src/README.md`）与根 `.rgignore` 历史降噪，并由基座 `locked-run.mjs` 替代本地 `verify-engineering.mjs` 脚手架。
 - 将 DSH `0.3.0-rc.2` 纳入精确兼容候选；开发依赖对齐 `@deepseek-ai/cordis` 4.2、`@deepseek-ai/schemastery` 3.20 与 React 19 类型。
+- 将 DSH `0.3.0-rc.4` 纳入精确兼容回归矩阵。
 - 修复 DSH 0.3 浏览器兼容性巡检漏记模型目录响应的问题。巡检同时识别新旧 RPC 路径，超时只列出实际缺失的证据。
 
 ## [0.4.17] - 2026-11-17
@@ -271,7 +277,8 @@
 
 0.4.5起建立版本tag/Release；更早发布没有保存这些引用。0.3.0至0.4.4的比较端点来自各npm版本的gitHead；0.2系列引用对应实现提交，不能替代当时没有保存的正式发布产物。早期日期沿用历史版本记录。今后版本应按发布流程建立稳定引用。
 
-[Unreleased]: https://github.com/takboo/dsh-usage-state/compare/v0.4.17...HEAD
+[Unreleased]: https://github.com/takboo/dsh-usage-state/compare/v0.4.18...HEAD
+[0.4.18]: https://github.com/takboo/dsh-usage-state/compare/v0.4.17...v0.4.18
 [0.4.17]: https://github.com/takboo/dsh-usage-state/compare/v0.4.16...v0.4.17
 [0.4.16]: https://github.com/takboo/dsh-usage-state/compare/v0.4.15...v0.4.16
 [0.4.15]: https://github.com/takboo/dsh-usage-state/compare/v0.4.14...v0.4.15

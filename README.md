@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/takboo/dsh-usage-state/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/takboo/dsh-usage-state/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/dsh-usage-state)](https://www.npmjs.com/package/dsh-usage-state)
 
-> **0.4.17** 正式支持 DSH `0.2.2-rc.3`。在 macOS Desktop 核对了真实 DeepSeek 账号余额，并验证了插件设置保存、重新打开及恢复。参见 [Desktop 验收](https://github.com/takboo/dsh-usage-state/blob/main/docs/compatibility/0.2.2-rc.3.md#macos-desktop-验收)、[GitHub Release](https://github.com/takboo/dsh-usage-state/releases/tag/v0.4.17)。
+> **0.4.18** 正式支持 DSH `0.3.0-rc.4`（兼容范围保留 `^0.3.0-rc.2` 及 0.2 线），新增 Kimi／MiniMax／RouterHub 数据源与多项边界修复。已通过隔离容器真宿主门禁（`verify:host`）并纳入 CI 契约矩阵；安装包及校验文件见 [GitHub Release](https://github.com/takboo/dsh-usage-state/releases/tag/v0.4.18)，详情见 [更新日志](CHANGELOG.md#0418---2026-12-21)。
 
 在 [DSH（DeepSeek Harness）](https://github.com/deepseek-ai/deepseek-harness) 输入框上方显示当前模型供应商的**账户余额**或**套餐额度**。状态行与输入卡片同宽，保留原生统计行和上下文计量器。
 
@@ -132,6 +132,11 @@ npm test
 ```
 
 本地profile、watch和HMR前提见 [开发指南](https://github.com/takboo/dsh-usage-state/blob/main/docs/development.md)，验证门禁与证据等级见 [工作流与验证门禁](https://github.com/takboo/dsh-usage-state/blob/main/docs/workflow.md)。按目录与任务查找架构、设计、发布、审计和研究材料见 [文档索引](https://github.com/takboo/dsh-usage-state/blob/main/docs/README.md) 与 [文档导航](https://github.com/takboo/dsh-usage-state/blob/main/docs/index.md)。
+
+## 贡献者
+
+- [@litaolemo](https://github.com/litaolemo)：DSH 0.3 兼容与 Kimi / MiniMax / RouterHub 数据源（[#55](https://github.com/takboo/dsh-usage-state/pull/55)）
+- [@ttxs69](https://github.com/ttxs69)：MiniMax 实测细节（[#45](https://github.com/takboo/dsh-usage-state/pull/45)）
 
 ## 致谢与许可
 

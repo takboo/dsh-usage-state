@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/takboo/dsh-usage-state/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/takboo/dsh-usage-state/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/dsh-usage-state)](https://www.npmjs.com/package/dsh-usage-state)
 
-> **0.4.17** adds official support for DSH `0.2.2-rc.3`. We verified a signed-in DeepSeek account balance on macOS Desktop and checked that plugin settings persisted after reopening and could be restored. [Desktop verification](https://github.com/takboo/dsh-usage-state/blob/main/docs/compatibility/0.2.2-rc.3.md#macos-desktop-验收) · [GitHub Release](https://github.com/takboo/dsh-usage-state/releases/tag/v0.4.17)
+> **0.4.18** adds official support for DSH `0.3.0-rc.4` (retaining `^0.3.0-rc.2` and 0.2 compatibility), with Kimi, MiniMax, and RouterHub sources plus boundary fixes. Verified via the isolated-container real-host gate (`verify:host`) and the CI contract matrix. See the [GitHub Release](https://github.com/takboo/dsh-usage-state/releases/tag/v0.4.18) for the tarball and checksum and the [Changelog](CHANGELOG.md#0418---2026-12-21) for details.
 
 Show the current model provider's **account balance** or **coding-plan quota** above the composer input in [DSH (DeepSeek Harness)](https://github.com/deepseek-ai/deepseek-harness). The line matches the input card's width and preserves the native statistics and context meter.
 
@@ -132,6 +132,11 @@ npm test
 ```
 
 See the [development guide (Chinese)](https://github.com/takboo/dsh-usage-state/blob/main/docs/development.md) for local profiles, watch and HMR requirements, and [workflow and verification gates (Chinese)](https://github.com/takboo/dsh-usage-state/blob/main/docs/workflow.md) for the `mise` gate and evidence levels. Browse [documentation directory (Chinese)](https://github.com/takboo/dsh-usage-state/blob/main/docs/README.md) and the [documentation index (Chinese)](https://github.com/takboo/dsh-usage-state/blob/main/docs/index.md) for architecture, design, release, audit and research material.
+
+## Contributors
+
+- [@litaolemo](https://github.com/litaolemo): DSH 0.3 compatibility and Kimi / MiniMax / RouterHub sources ([#55](https://github.com/takboo/dsh-usage-state/pull/55))
+- [@ttxs69](https://github.com/ttxs69): MiniMax live-testing details ([#45](https://github.com/takboo/dsh-usage-state/pull/45))
 
 ## Acknowledgements and license
 
