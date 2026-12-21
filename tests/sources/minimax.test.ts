@@ -167,12 +167,18 @@ test('minimax reads pay-as-you-go wallet balances in regional currency, keeping 
 })
 
 test('minimax classifies base_resp and error envelopes without leaking secrets', () => {
-  for (const code of [1003, 1016]) {
+  for (const code of [1003, 1004, 1016]) {
     assert.throws(
       () => minimax.parse({ base_resp: { status_code: code, status_msg: 'invalid key' } }, 'coding-plan'),
       (error: unknown) => error instanceof SourceError && error.kind === 'auth',
     )
   }
+  assert.throws(
+    () => minimax.parse({
+      base_resp: { status_code: 1004, status_msg: "login fail: Please carry the API secret key in the 'Authorization' field" },
+    }, 'coding-plan'),
+    (error: unknown) => error instanceof SourceError && error.kind === 'auth',
+  )
   assert.throws(
     () => minimax.parse({ base_resp: { status_code: 1001, status_msg: 'rate limited' } }, 'coding-plan'),
     (error: unknown) => error instanceof SourceError && error.kind === 'http',
@@ -188,6 +194,102 @@ test('minimax classifies base_resp and error envelopes without leaking secrets',
       JSON.stringify(payload),
     )
   }
+})
+
+test('minimax falls back to remains_time (ms or seconds) when end_time is absent', async () => {
+  const now = 1_700_000_000_000
+  const msInput = { mode: 'coding-plan' as const, apiKey: 'sub-key', now }
+
+  // Live payloads report remains_time in milliseconds (including values under 7d in seconds like 5 min = 300_000 ms for 5h).
+  assert.deepEqual(minimax.parse({
+    model_remains: [{
+      model_name: 'general',
+      current_interval_used_percent: '15%',
+      remains_time: 1_553_506,
+      current_weekly_used_percent: '30%',
+      weekly_remains_time: 544_690_664,
+    }],
+    base_resp: { status_code: 0 },
+  }, 'coding-plan', msInput).windows, [
+    { id: '5h', usedPercent: 15, resetsAt: now + 1_553_506 },
+    { id: '7d', usedPercent: 30, resetsAt: now + 544_690_664 },
+  ])
+
+  assert.deepEqual(minimax.parse({
+    model_remains: [{
+      model_name: 'general',
+      current_interval_used_percent: '15%',
+      remains_time: 300_000,
+    }],
+    base_resp: { status_code: 0 },
+  }, 'coding-plan', msInput).windows, [
+    { id: '5h', usedPercent: 15, resetsAt: now + 300_000 },
+  ])
+
+  // Older docs/clients report remains_time in seconds (<= window duration in seconds).
+  assert.deepEqual(minimax.parse({
+    model_remains: [{
+      model_name: 'general',
+      current_interval_used_percent: '20%',
+      remains_time: 3_600,
+      current_weekly_used_percent: '40%',
+      weekly_remains_time: 86_400,
+    }],
+    base_resp: { status_code: 0 },
+  }, 'coding-plan', msInput).windows, [
+    { id: '5h', usedPercent: 20, resetsAt: now + 3_600_000 },
+    { id: '7d', usedPercent: 40, resetsAt: now + 86_400_000 },
+  ])
+
+  // Explicit end_time still wins over remains_time; zero/negative remains_time or missing now omits resetsAt.
+  assert.deepEqual(minimax.parse({
+    model_remains: [{
+      model_name: 'general',
+      current_interval_used_percent: '10%',
+      end_time: 1_796_731_215_319,
+      remains_time: 3_600,
+      current_weekly_used_percent: '25%',
+      weekly_remains_time: -5,
+    }],
+    base_resp: { status_code: 0 },
+  }, 'coding-plan', msInput).windows, [
+    { id: '5h', usedPercent: 10, resetsAt: 1_796_731_215_319 },
+    { id: '7d', usedPercent: 25 },
+  ])
+  assert.deepEqual(minimax.parse({
+    model_remains: [{ model_name: 'general', current_interval_used_percent: '0%', end_time: 0, remains_time: 0 }],
+    base_resp: { status_code: 0 },
+  }, 'coding-plan', msInput).windows, [{ id: '5h', usedPercent: 0 }])
+  assert.deepEqual(minimax.parse({
+    model_remains: [{ model_name: 'general', current_interval_used_percent: '10%', remains_time: 1_553_506 }],
+    base_resp: { status_code: 0 },
+  }, 'coding-plan').windows, [{ id: '5h', usedPercent: 10 }])
+
+  // End-to-end through readUsage with injected clock.
+  const reading = await readUsage(
+    { source: minimax, mode: 'coding-plan', apiKey: 'sub-key' },
+    {
+      now: () => now,
+      fetch: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          model_remains: [{
+            model_name: 'general',
+            current_interval_used_percent: '5%',
+            remains_time: 1_800,
+            current_weekly_used_percent: '10%',
+            weekly_remains_time: 544_690_664,
+          }],
+          base_resp: { status_code: 0 },
+        }),
+      }),
+    },
+  )
+  assert.deepEqual(reading.windows, [
+    { id: '5h', usedPercent: 5, resetsAt: now + 1_800_000 },
+    { id: '7d', usedPercent: 10, resetsAt: now + 544_690_664 },
+  ])
 })
 
 test('readUsage tries the legacy quota path and regional mirror only when unpinned', async () => {

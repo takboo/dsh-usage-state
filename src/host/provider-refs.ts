@@ -108,6 +108,20 @@ function isOfficialSourceOrigin(sourceId: string, baseUrl: string): boolean {
   return false
 }
 
+function allowsCatalogCredentialFallback(
+  sourceId: string,
+  declaredBaseUrl: string | undefined,
+  catalogEntry: ProviderCatalogEntry,
+): boolean {
+  if (declaredBaseUrl === undefined) return true
+  const declaredOrigin = originOf(declaredBaseUrl)
+  if (declaredOrigin === undefined) return false
+  const catalogOrigin = originOf(catalogEntry.baseUrl)
+  if (catalogOrigin !== undefined && declaredOrigin === catalogOrigin) return true
+  if (catalogEntry.baseUrl !== undefined && !isOfficialSourceOrigin(sourceId, catalogEntry.baseUrl)) return false
+  return isOfficialSourceOrigin(sourceId, declaredBaseUrl)
+}
+
 function uniqueRefs(refs: readonly string[]): string[] {
   const out: string[] = []
   for (const ref of refs) {
@@ -163,8 +177,12 @@ export function providerCredentialRefs(input: ProviderCredentialRefsInput): stri
 
   // An explicitly declared `apiKeyEnv` is the owner's choice; when it is absent,
   // DSH's Models page conventionally stores typed keys under `<ROUTE>_API_KEY`.
+  // Never fall back to catalog/derived official refs when the profile points at
+  // a custom origin.
   if (typeof profile.apiKeyEnv === 'string' && profile.apiKeyEnv.trim() !== '') return [profile.apiKeyEnv.trim()]
-  if (catalogEntry !== undefined) return uniqueRefs([deriveProviderKeyRef(input.provider), ...(catalogEntry.env ?? [])])
+  if (catalogEntry !== undefined && allowsCatalogCredentialFallback(input.sourceId, declaredBaseUrl, catalogEntry)) {
+    return uniqueRefs([deriveProviderKeyRef(input.provider), ...(catalogEntry.env ?? [])])
+  }
   return []
 }
 

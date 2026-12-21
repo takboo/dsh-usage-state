@@ -15,7 +15,9 @@ const QUOTA_PATH = '/backend/account/token_plan/remains_percent'
 const LEGACY_QUOTA_PATH = '/v1/token_plan/remains'
 const BALANCE_PATH = '/account/query_balance'
 
-const AUTH_CODES = new Set([1003, 1016])
+// 1004: "login fail" returned for missing/rejected keys on live MiniMax endpoints (PR #45).
+const AUTH_CODES = new Set([1003, 1004, 1016])
+const WINDOW_MAX_SECONDS = { '5h': 5 * 3600, '7d': 7 * 24 * 3600 } as const
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -78,10 +80,29 @@ function percentPoints(value: unknown): number | undefined {
   return parsed === undefined || parsed < 0 ? undefined : clampPercent(parsed)
 }
 
+/**
+ * Window end: an absolute `end_time` / `weekly_end_time` when present, else `now`
+ * plus `remains_time` / `weekly_remains_time`. Live payloads report milliseconds
+ * while older docs/clients use seconds, so a countdown larger than the window
+ * itself in seconds is read as milliseconds.
+ */
+function resetsAtOf(
+  row: Record<string, unknown>,
+  id: '5h' | '7d',
+  now: number | undefined,
+): number | undefined {
+  const end = normalizeResetAt(row[id === '5h' ? 'end_time' : 'weekly_end_time'])
+  if (end !== undefined) return end
+  const remains = toFiniteNumber(row[id === '5h' ? 'remains_time' : 'weekly_remains_time'])
+  if (remains === undefined || remains <= 0 || now === undefined || !Number.isFinite(now)) return undefined
+  return Math.round(now + (remains > WINDOW_MAX_SECONDS[id] ? remains : remains * 1000))
+}
+
 function windowFrom(
   row: Record<string, unknown>,
   prefix: 'current_interval' | 'current_weekly',
   id: '5h' | '7d',
+  now: number | undefined,
 ): QuotaWindow | undefined {
   const status = toFiniteNumber(row[`${prefix}_status`])
   // 3 means the tier has no such window (e.g. Scale's missing 5h cap).
@@ -103,7 +124,7 @@ function windowFrom(
   }
 
   if (usedPercent === undefined) return undefined
-  const resetsAt = normalizeResetAt(row[id === '5h' ? 'end_time' : 'weekly_end_time'])
+  const resetsAt = resetsAtOf(row, id, now)
   return resetsAt === undefined ? { id, usedPercent } : { id, usedPercent, resetsAt }
 }
 
@@ -149,8 +170,10 @@ function parseMiniMax(payload: unknown, input?: RequestInput): UsageReading {
     // M Plan and Token Plan both publish the shared pool as `general`.
     const row = rows.find(candidate => candidate.model_name === 'general') ?? rows[0]
     if (row !== undefined) {
-      const windows = [windowFrom(row, 'current_interval', '5h'), windowFrom(row, 'current_weekly', '7d')]
-        .filter((window): window is QuotaWindow => window !== undefined)
+      const windows = [
+        windowFrom(row, 'current_interval', '5h', input?.now),
+        windowFrom(row, 'current_weekly', '7d', input?.now),
+      ].filter((window): window is QuotaWindow => window !== undefined)
       if (windows.length > 0) return { balances: [], windows }
     }
   }

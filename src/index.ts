@@ -278,6 +278,9 @@ export function createUsageState(ctx: PluginContextLike, deps: UsageStateDeps = 
     const defaultOrigins = source === undefined ? [] : [
       originOf(source.defaultBaseUrl(target.mode)),
       ...(source.fallbackRequests?.({ mode: target.mode, apiKey: '' }) ?? []).map(request => originOf(request.url)),
+      // pi-ai's built-in `minimax-cn` route declares `https://api.minimaxi.com/anthropic`,
+      // which maps to the China official region root at request time.
+      ...(source.id === 'minimax' ? ['https://api.minimaxi.com'] : []),
     ]
     const officialOrigin = target.baseUrl === undefined || (origin !== undefined && defaultOrigins.includes(origin))
     return {

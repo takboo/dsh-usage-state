@@ -1217,3 +1217,102 @@ test('custom OpenAI-compatible gateways read RouterHub balance and never poll un
     assert.equal(JSON.stringify({ state, report }).includes('sk-routerhub-test'), false)
   } finally { host.dispose() }
 })
+
+test('built-in pi-ai route with custom baseURL and no apiKeyEnv never sends official keys to the custom origin', async () => {
+  for (const scenario of [
+    { provider: 'moonshotai', baseURL: 'https://relay.example/v1', key: 'kimi:api' },
+    { provider: 'kimi-coding', baseURL: 'https://relay.example/coding/v1', key: 'kimi:coding-plan' },
+    { provider: 'minimax-cn', baseURL: 'https://relay.example/anthropic', key: 'minimax:coding-plan' },
+  ]) {
+    const keys: Record<string, string> = {
+      MOONSHOT_API_KEY: 'fake-moonshot-official',
+      MOONSHOTAI_API_KEY: 'fake-moonshot-derived',
+      KIMI_API_KEY: 'fake-kimi-official',
+      KIMI_CODING_API_KEY: 'fake-kimi-derived',
+      MINIMAX_CN_API_KEY: 'fake-minimax-cn-official',
+      MINIMAX_API_KEY: 'fake-minimax-official',
+    }
+    const host = contextStub({
+      settings: { 'llm-pi-ai': { providers: { [scenario.provider]: { baseURL: scenario.baseURL } } } },
+    })
+    const get = host.ctx.get.bind(host.ctx)
+    host.ctx.get = name => name === 'llm' ? { listProviders: () => [{ id: scenario.provider }] }
+      : name === 'credentials' ? {
+          resolve: async (ref: string) => keys[ref] === undefined ? undefined : { value: keys[ref]!, source: 'env' },
+          describe: async (ref: string) => ({ configured: keys[ref] !== undefined, source: 'env', writable: false }),
+          readRecord: async () => ({ kind: 'api-key', key: 'fake-stored-login-key' }),
+        } : get(name)
+    const requests: Array<{ url: string; authorization: string | undefined }> = []
+    const service = createUsageState(host.ctx, deps(host, { fetch: async (url, init) => {
+      requests.push({ url, authorization: init.headers.authorization })
+      return { ok: true, status: 200, json: async () => ({}) }
+    } }))
+    try {
+      const state = await service.getState(true)
+      assert.deepEqual(requests, [], scenario.provider)
+      assert.equal(state.snapshots[scenario.key]?.error?.kind, 'config', scenario.provider)
+      const report = await service.describeCredentials()
+      assert.equal(report.credentials[scenario.key]?.configured, false, scenario.provider)
+      for (const secret of [...Object.values(keys), 'fake-stored-login-key']) {
+        assert.equal(JSON.stringify({ state, report }).includes(secret), false, `${scenario.provider}: ${secret}`)
+      }
+    } finally { host.dispose() }
+  }
+})
+
+test('minimax-cn recognizes api.minimaxi.com as official so managed llm-pi-ai/minimax-cn login works', async () => {
+  const host = contextStub({
+    settings: { 'llm-pi-ai': { providers: { 'minimax-cn': {} } } },
+  })
+  const get = host.ctx.get.bind(host.ctx)
+  host.ctx.get = name => name === 'llm'
+    ? {
+        listProviders: () => [{ id: 'minimax-cn' }],
+        listConfigurableProviders: () => [
+          { provider: 'minimax-cn', defaultBaseURL: 'https://api.minimaxi.com/anthropic', nativeAuth: { env: ['MINIMAX_CN_API_KEY'], oauth: false } },
+        ],
+      }
+    : name === 'credentials'
+      ? {
+          resolve: async () => undefined,
+          describe: async () => ({ configured: false, writable: true }),
+          readRecord: async (key: string) => key === 'llm-pi-ai/minimax-cn'
+            ? { kind: 'api-key', key: 'fake-minimax-managed-key' }
+            : undefined,
+        }
+      : get(name)
+  const requests: Array<{ url: string; authorization: string | undefined }> = []
+  const service = createUsageState(host.ctx, deps(host, { fetch: async (url, init) => {
+    requests.push({ url, authorization: init.headers.authorization })
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        model_remains: [{
+          model_name: 'general',
+          current_interval_used_percent: '12%',
+          current_weekly_used_percent: '34%',
+          end_time: 1796731215319,
+          weekly_end_time: 1797274352477,
+        }],
+        base_resp: { status_code: 0 },
+      }),
+    }
+  } }))
+  try {
+    const state = await service.getState(true)
+    assert.deepEqual(requests, [{
+      url: 'https://api.minimax.cn/backend/account/token_plan/remains_percent',
+      authorization: 'Bearer fake-minimax-managed-key',
+    }])
+    assert.deepEqual(state.snapshots['minimax:coding-plan']?.windows, [
+      { id: '5h', usedPercent: 12, resetsAt: 1796731215319 },
+      { id: '7d', usedPercent: 34, resetsAt: 1797274352477 },
+    ])
+    const report = await service.describeCredentials()
+    assert.equal(report.credentials['minimax:coding-plan']?.configured, true)
+    assert.equal(report.credentials['minimax:coding-plan']?.ref, 'llm-pi-ai/minimax-cn')
+    assert.equal(report.credentials['minimax:coding-plan']?.source, 'login')
+    assert.equal(JSON.stringify({ state, report }).includes('fake-minimax-managed-key'), false)
+  } finally { host.dispose() }
+})

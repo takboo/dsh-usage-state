@@ -176,3 +176,62 @@ test('blank profile baseURL keeps catalog routing and http origins are never off
     [],
   )
 })
+
+test('built-in pi-ai routes with a custom baseURL and no apiKeyEnv never fall back to official refs', () => {
+  const catalog = collectProviderCatalog()
+  const piAiSettings = { providers: {
+    moonshotai: { baseURL: 'https://relay.example/v1' },
+    'kimi-coding': { baseURL: 'https://relay.example/coding/v1' },
+    'minimax-cn': { baseURL: 'https://relay.example/anthropic' },
+    zai: { baseURL: 'http://api.z.ai/api/coding/paas/v4' },
+    'moonshotai-cn': { baseURL: 'not-a-url' },
+    minimax: { baseURL: 'https://relay.example/anthropic', apiKeyEnv: 'RELAY_MINIMAX_KEY' },
+  } }
+
+  assert.deepEqual(providerCredentialRefs({ provider: 'moonshotai', sourceId: 'kimi', mode: 'api', baseUrl: 'https://relay.example', piAiSettings, catalog }), [])
+  assert.deepEqual(providerCredentialRefs({ provider: 'moonshotai', sourceId: 'kimi', mode: 'api', piAiSettings, catalog }), [])
+  assert.deepEqual(providerCredentialRefs({ provider: 'kimi-coding', sourceId: 'kimi', mode: 'coding-plan', baseUrl: 'https://relay.example', piAiSettings, catalog }), [])
+  assert.deepEqual(providerCredentialRefs({ provider: 'minimax-cn', sourceId: 'minimax', mode: 'coding-plan', baseUrl: 'https://relay.example', piAiSettings, catalog }), [])
+  assert.deepEqual(providerCredentialRefs({ provider: 'zai', sourceId: 'zai', mode: 'coding-plan', baseUrl: 'http://api.z.ai', piAiSettings, catalog }), [])
+  assert.deepEqual(providerCredentialRefs({ provider: 'moonshotai-cn', sourceId: 'kimi', mode: 'api', piAiSettings, catalog }), [])
+  // Explicit apiKeyEnv on a custom baseURL remains the owner's declared credential.
+  assert.deepEqual(providerCredentialRefs({ provider: 'minimax', sourceId: 'minimax', mode: 'coding-plan', baseUrl: 'https://relay.example', piAiSettings, catalog }), ['RELAY_MINIMAX_KEY'])
+
+  // Official origins (matching catalog origin or official vendor mirror) still allow catalog fallback.
+  const officialSettings = { providers: {
+    moonshotai: { baseURL: 'https://api.moonshot.ai/custom-v1' },
+    'minimax-cn': { baseURL: 'https://api.minimax.cn/anthropic' },
+    'kimi-coding': { baseURL: '   ' },
+  } }
+  assert.deepEqual(
+    providerCredentialRefs({ provider: 'moonshotai', sourceId: 'kimi', mode: 'api', baseUrl: 'https://api.moonshot.ai', piAiSettings: officialSettings, catalog }),
+    ['MOONSHOTAI_API_KEY', 'MOONSHOT_API_KEY'],
+  )
+  assert.deepEqual(
+    providerCredentialRefs({ provider: 'minimax-cn', sourceId: 'minimax', mode: 'coding-plan', baseUrl: 'https://api.minimax.cn', piAiSettings: officialSettings, catalog }),
+    ['MINIMAX_CN_API_KEY'],
+  )
+  assert.deepEqual(
+    providerCredentialRefs({ provider: 'kimi-coding', sourceId: 'kimi', mode: 'coding-plan', baseUrl: 'https://api.kimi.com', piAiSettings: officialSettings, catalog }),
+    ['KIMI_CODING_API_KEY', 'KIMI_API_KEY'],
+  )
+
+  // Repointing a built-in route to another source's official origin never leaks the original vendor's catalog key.
+  const crossSourceConfig = normalizeConfig({ providers: { moonshotai: { sourceId: 'routerhub' } } })
+  const crossSourceSettings = { providers: { moonshotai: { baseURL: 'https://routerhub.si/v1' } } }
+  assert.deepEqual(
+    providerCredentialRefs({ provider: 'moonshotai', sourceId: 'routerhub', mode: 'api', baseUrl: 'https://routerhub.si', piAiSettings: crossSourceSettings, config: crossSourceConfig, catalog }),
+    [],
+  )
+
+  // A catalog entry without baseUrl only falls back when the profile declares an official origin for that source.
+  const noBaseCatalog = { 'kimi-custom': { env: ['KIMI_API_KEY'] } }
+  assert.deepEqual(
+    providerCredentialRefs({ provider: 'kimi-custom', sourceId: 'kimi', mode: 'api', baseUrl: 'https://relay.example', piAiSettings: { providers: { 'kimi-custom': { baseURL: 'https://relay.example/v1' } } }, catalog: noBaseCatalog }),
+    [],
+  )
+  assert.deepEqual(
+    providerCredentialRefs({ provider: 'kimi-custom', sourceId: 'kimi', mode: 'api', baseUrl: 'https://api.moonshot.cn', piAiSettings: { providers: { 'kimi-custom': { baseURL: 'https://api.moonshot.cn/v1' } } }, catalog: noBaseCatalog }),
+    ['KIMI_CUSTOM_API_KEY', 'KIMI_API_KEY'],
+  )
+})

@@ -265,10 +265,10 @@ export function normalizeConfig(raw: unknown): UsageStateConfig {
 const PROVIDER_HINTS: ReadonlyArray<{ sourceId: string; pattern: RegExp }> = [
   // The gateway owns the balance, regardless of the model vendor in its route id.
   { sourceId: 'sub2api', pattern: /sub-?2-?api/ },
+  { sourceId: 'routerhub', pattern: /routerhub/ },
   { sourceId: 'zai', pattern: /(zai|zhipu|bigmodel|glm)/ },
   { sourceId: 'kimi', pattern: /(kimi|moonshot)/ },
   { sourceId: 'minimax', pattern: /minimax/ },
-  { sourceId: 'routerhub', pattern: /routerhub/ },
   // Then OpenCode, and before deepseek: the Zen Go route that serves a DeepSeek model
   // is literally named `opencode-go-deepseek`, and a bare `/deepseek/` test placed any
   // earlier would claim it for the DeepSeek account.
