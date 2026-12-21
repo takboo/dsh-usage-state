@@ -8,7 +8,9 @@
 |---|---|---|
 | OpenAI Admin 本月消费 | 假 Admin Key、注入 UTC 时钟及严格分页 fixture；源码覆盖独立凭据、固定 HTTPS、失败/取消/跨月、RPC 与双语渲染；2026-11-06 用户在本地 Desktop 重载后确认状态行成功读取非零组织月消费 | 读取成功尚不等于总额对账，仍需在用户授权下核对同 UTC 月范围的 Costs/官方账单；另验新 Admin 设置、tooltip、明暗与窄屏。不以查询时间承诺数据已入账或最终账单 |
 | DeepSeek 账号登录余额 | 0.4.9 使用宿主账号服务；假登录覆盖充值/赠送、无登录、换号、签出、晚响应、非法金额、RPC及渲染 | macOS Desktop 0.2.2-rc.3 的真实余额与官方账号设置一致，见[验收记录](compatibility/0.2.2-rc.3.md#macos-desktop-验收)。待实测签出和换号后清除旧账户余额 |
-| Kimi Code / Moonshot | 0.4.6 曾对国内 Code 接口读取5h/7d；当前测试覆盖新旧响应与月额度 | 月额度、国际区域及 Moonshot 余额的真实账户对照 |
+| Kimi Code / Moonshot | 0.4.6 曾对国内 Code 接口读取5h/7d；当前测试覆盖新旧响应与月额度；DSH 0.3.0-rc.2 Desktop 环境已用真实 `KIMI_CODING_API_KEY` 读取 5h／7d 非零窗口 | 月额度、Kimi Code OAuth 登录、国际区域及 Moonshot 余额的真实账户对照 |
+| MiniMax | 官方 M Plan `remains_percent` 与 CLI `query_balance`／旧 `token_plan/remains` fixture、区域路由、无限制窗口及错误信封测试 | 真实 MiniMax 订阅密钥与 `sk-api-` 按量密钥的对照验收 |
+| RouterHub | 官方 `/v1/balance` 文档契约与美分换算 fixture；DSH 0.3.0-rc.2 Desktop 环境已用真实 `ROUTERHUB_API_KEY` 读取 USD 余额 | 与 RouterHub 控制台钱包余额的人工对账 |
 | Sub2API | 固定源码研究和解析测试 | 指定版本实例的真实响应、金额单位与窗口对照 |
 | 凭据保存 | React交互覆盖保存、清除、只读、拒绝和pending；0.4.7/0.4.8曾验证平台凭据选择 | 真实DSH服务内完成保存→实际读取→清除，区分宿主优先级与环境遮蔽 |
 | OpenCode非零及异常状态 | 历史接口只观察过全0和ok，字段解析有测试 | 实际非零用量和非ok语义的证据 |

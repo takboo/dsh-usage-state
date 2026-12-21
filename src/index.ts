@@ -4,7 +4,8 @@ import { originOf } from './shared/providers.ts'
 import { toSourceCatalog } from './host/catalog.ts'
 import { withCredentialFallback, type FallbackDeps } from './host/credential-fallback.ts'
 import { describeCredentials, resolveApiKey, type CredentialLookup } from './host/credentials.ts'
-import { providerCredentialRefs, providerEndpointHints } from './host/provider-refs.ts'
+import { collectProviderCatalog, providerCredentialRefs, providerEndpointHints, type ProviderCatalogEntry } from './host/provider-refs.ts'
+import { createProviderLoginLookup } from './host/provider-login.ts'
 import { createTargetReader, type FetchLike } from './host/read.ts'
 import { UsageStateStore } from './host/refresh.ts'
 import { UsageStateService, USAGE_STATE_RPC_NAMESPACE, USAGE_STATE_SERVICE } from './host/service.ts'
@@ -57,6 +58,7 @@ export { Config } from './host/settings.ts'
 
 interface LlmRuntimeLike {
   listProviders?(): ReadonlyArray<{ id?: unknown }>
+  listConfigurableProviders?(): ReadonlyArray<unknown>
 }
 
 interface CredentialsProviderLike {
@@ -185,12 +187,19 @@ function isTurnEnd(event: unknown): boolean {
   return event !== null && typeof event === 'object' && (event as { type?: unknown }).type === 'turn/end'
 }
 
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined
+}
+
 /** Wire the whole host half; exported so tests can drive it with a fake context. */
 export function createUsageState(ctx: PluginContextLike, deps: UsageStateDeps = {}): UsageStateService {
   const now = deps.now ?? ((): number => Date.now())
   const fetchImpl = deps.fetch ?? (globalThis.fetch as unknown as FetchLike)
   const catalog = toSourceCatalog(ALL_SOURCES)
   const lookup = createCredentialLookup(ctx, deps.credentialFallback ?? {})
+  const loginLookup = createProviderLoginLookup(() => ctx.get('credentials'), now)
 
   let config: UsageStateConfig = DEFAULT_CONFIG
   let reconfigure = (): void => {}
@@ -204,6 +213,15 @@ export function createUsageState(ctx: PluginContextLike, deps: UsageStateDeps = 
    * ask the host's LLM runtime. This is what makes zero configuration work: a
    * provider nobody configured still resolves to its suggested source.
    */
+  const providerCatalog = (): Record<string, ProviderCatalogEntry> => {
+    try {
+      const llm = ctx.get('llm') as LlmRuntimeLike | undefined
+      return collectProviderCatalog(typeof llm?.listConfigurableProviders === 'function' ? llm.listConfigurableProviders() : undefined)
+    } catch {
+      return collectProviderCatalog()
+    }
+  }
+
   const providerFacts = (): { ids: string[] | undefined; hints: Record<string, string> } => {
     let ids: string[] | undefined
     try {
@@ -218,11 +236,13 @@ export function createUsageState(ctx: PluginContextLike, deps: UsageStateDeps = 
       ids = undefined
       // The LLM runtime may not be ready on the first ticks; the next one retries.
     }
-    return { ids, hints: providerEndpointHints(readNamespace(ctx, 'llm-pi-ai')) }
+    return { ids, hints: providerEndpointHints(readNamespace(ctx, 'llm-pi-ai'), providerCatalog(), ids) }
   }
 
   const targets = (): UsageTarget[] => {
     const { ids, hints } = providerFacts()
+    const piAiSettings = readNamespace(ctx, 'llm-pi-ai')
+    const providerRoutes = providerCatalog()
     return resolveTargets(config, { providers: ids, endpointHints: hints }).map(target => ({
       ...target,
       preferredRefs: providerCredentialRefs({
@@ -232,9 +252,17 @@ export function createUsageState(ctx: PluginContextLike, deps: UsageStateDeps = 
         mode: target.mode,
         config,
         deepseekSettings: readNamespace(ctx, 'llm-deepseek') ?? readNamespace(ctx, 'llm-deepseek-api-key'),
-        piAiSettings: readNamespace(ctx, 'llm-pi-ai'),
+        piAiSettings,
+        catalog: providerRoutes,
       }),
     }))
+  }
+  const hasExplicitCredentialRef = (target: UsageTarget): boolean => {
+    if (target.apiKeyRef !== undefined) return true
+    if (target.provider === undefined) return false
+    const profile = asRecord(asRecord(readNamespace(ctx, 'llm-pi-ai'))?.providers)?.[target.provider]
+    const declared = asRecord(profile)?.apiKeyEnv
+    return typeof declared === 'string' && declared.trim() !== ''
   }
   const optionsFor = (target: UsageTarget) => {
     const overrideRef = target.apiKeyRef
@@ -250,12 +278,22 @@ export function createUsageState(ctx: PluginContextLike, deps: UsageStateDeps = 
     const defaultOrigins = source === undefined ? [] : [
       originOf(source.defaultBaseUrl(target.mode)),
       ...(source.fallbackRequests?.({ mode: target.mode, apiKey: '' }) ?? []).map(request => originOf(request.url)),
+      // pi-ai's built-in `minimax-cn` route declares `https://api.minimaxi.com/anthropic`,
+      // which maps to the China official region root at request time.
+      ...(source.id === 'minimax' ? ['https://api.minimaxi.com'] : []),
     ]
+    const officialOrigin = target.baseUrl === undefined || (origin !== undefined && defaultOrigins.includes(origin))
     return {
       ...(overrideRef === undefined ? {} : { overrideRef }),
       preferredRefs: target.preferredRefs ?? [],
-      allowDefaultRefs: (target.preferredRefs?.length ?? 0) === 0 &&
-        (target.baseUrl === undefined || (origin !== undefined && defaultOrigins.includes(origin))),
+      allowDefaultRefs: (target.preferredRefs?.length ?? 0) === 0 && officialOrigin,
+      // Stored pi-ai logins (API key or OAuth grant) belong to this route and
+      // are only ever sent to official vendor origins, never custom gateways.
+      // Like pi-ai itself, an explicit credential ref that is unset does not
+      // silently fall back to another credential.
+      ...(target.mode !== 'account' && target.provider !== undefined && officialOrigin && !hasExplicitCredentialRef(target)
+        ? { loginProvider: target.provider, loginLookup }
+        : {}),
     }
   }
 

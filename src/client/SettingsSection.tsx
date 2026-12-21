@@ -147,7 +147,9 @@ function CredentialPanel(props: {
   const candidate = candidates.find(value => value.ref === configuredRef)
   const sameDescription = props.description?.ref === configuredRef
   const permission = candidate?.writable ?? (sameDescription ? props.description?.writable : undefined)
-  const invalidRef = invalidCredentialRef(configuredRef)
+  // Only user-typed overrides are validated as POSIX refs; a host-owned login
+  // record (`llm-pi-ai/<route>`) is legitimately read-only, not a malformed ref.
+  const invalidRef = props.refOverride !== undefined && invalidCredentialRef(props.refOverride)
   const writable = permission === true && !invalidRef
   const configured = candidate?.configured ?? (sameDescription && props.description?.configured === true)
 

@@ -1,6 +1,6 @@
 # 数据源适配器
 
-当前支持DeepSeek、z.ai、Kimi/Moonshot、OpenCode和Sub2API；OpenAI官方普通 API Key 仅说明余额查询限制，显式 `admin` 模式可查询组织级本月消费（不是余额）。用户排查见 [指南](https://github.com/takboo/dsh-usage-state/blob/main/docs/troubleshooting.md)，代码入口见 [架构](https://github.com/takboo/dsh-usage-state/blob/main/docs/architecture.md)，未验证项见 [待办](https://github.com/takboo/dsh-usage-state/blob/main/docs/backlog.md)。本文随npm分发。
+当前支持DeepSeek、z.ai、Kimi/Moonshot、MiniMax、RouterHub、OpenCode和Sub2API；OpenAI官方普通 API Key 仅说明余额查询限制，显式 `admin` 模式可查询组织级本月消费（不是余额）。用户排查见 [指南](https://github.com/takboo/dsh-usage-state/blob/main/docs/troubleshooting.md)，代码入口见 [架构](https://github.com/takboo/dsh-usage-state/blob/main/docs/architecture.md)，未验证项见 [待办](https://github.com/takboo/dsh-usage-state/blob/main/docs/backlog.md)。本文随npm分发。
 
 ## HTTP来源契约
 
@@ -17,13 +17,27 @@ HTTP401/403归auth；JSON语法错归parse，响应体超时/中断归network。
 | DeepSeek账号 | `deepseekAccount.getBalance(client)`；不构造HTTP、不读取API Key | `value`为充值钱包，`bonusWallets`为赠送钱包；同币种求和，保留toppedUp/granted，优先有余额/CNY |
 | DeepSeek API Key | GET `{base}/user/balance`，Bearer | 多币种balance_infos；优先有余额/CNY，保留赠送/充值拆分；非法total跳过，无有效行报parse |
 | z.ai Coding Plan | `/api/monitor/usage/quota/limit`，Key | 国内/国际端点与错误信封；保留5h/7d已用百分比，跳过无效窗口 |
-| Kimi Code | GET `https://api.kimi.com/coding/v1/usages`，Bearer；区域镜像 | usages比例池或旧usage/limits计数；支持5h/7d/月总/编程月；仅显示实际返回窗口 |
-| Moonshot | GET `{base}/v1/users/me/balance`，Bearer | available_balance单位为人民币元，不按数值大小推测分/元 |
+| Kimi Code | GET `https://api.kimi.com/coding/v1/usages`，Bearer，UA `KimiCLI/1.6`；`.com`/`.ai` 镜像 | usages比例池或旧usage/limits计数；支持5h/7d/月总/编程月；仅显示实际返回窗口 |
+| Moonshot | GET `{base}/v1/users/me/balance`，Bearer；`.cn`/`.ai` 镜像 | available_balance单位为元，不按数值大小推测分/元；`api.moonshot.cn` 为 CNY，`api.moonshot.ai` 为 USD（响应显式币种优先） |
+| MiniMax | `sk-api-` 密钥 GET `{root}/account/query_balance`；其他密钥 GET `{root}/backend/account/token_plan/remains_percent`（兼容旧 `/v1/token_plan/remains`）；Bearer，`redirect: 'error'` | 按量余额保留零与欠费，`minimax.io` 默认 USD、国内默认 CNY；套餐解析 5h/7d 已用百分比与毫秒重置时间，`status: 3` 无限制窗口跳过 |
+| RouterHub | GET `https://routerhub.si/v1/balance`，Bearer，`redirect: 'error'` | `available_cents` 单位为美分，除以 100 转为 USD 主单位余额；不接受负数或非法金额 |
 | OpenCode Zen Go | GET `{base}/zen/go/usage`，Bearer及浏览器UA | rolling/weekly/monthly归一为5h/7d/30d；percent已是0–100 |
 | OpenAI Admin | 固定 GET `https://api.openai.com/v1/organization/costs`，独立手动 Admin Bearer | 整个组织当前 UTC 月已报告 USD 消费，分页完整成功后才发布；null区别于明确零，非余额 |
 | Sub2API | GET `{base}/v1/usage`，Bearer；需实例地址 | Key配额/余额与实例实际返回的订阅窗口；不把无限值当可用金额 |
 
+自定义 OpenAI 兼容网关不再默认猜测为 Sub2API：路由名含 `sub2api`、命中已知 Sub2API 域名（`sub2api.org`、`pincc.ai`），或在供应商高级设置中显式选择 `Sub2API` 数据源时才会查询 `/v1/usage`。RouterHub 契约见 [官方文档](https://routerhub.si/docs#reseller-balance)，解析与测试见 [routerhub.ts](https://github.com/takboo/dsh-usage-state/blob/main/src/host/sources/routerhub.ts) 和 [routerhub.test.ts](https://github.com/takboo/dsh-usage-state/blob/main/tests/sources/routerhub.test.ts)。
+
 厂商语义优先依 [DeepSeek官方余额接口](https://api-docs.deepseek.com/api/get-user-balance) 与 [Moonshot官方余额定义](https://platform.kimi.com/docs/api/balance.md)。Kimi契约与兼容样本见 [实现](https://github.com/takboo/dsh-usage-state/blob/main/src/host/sources/kimi.ts) 和 [源测试](https://github.com/takboo/dsh-usage-state/blob/main/tests/sources/kimi.test.ts)。社区接口与历史逆向证据在 [归档](https://github.com/takboo/dsh-usage-state/blob/main/docs/archive/README.md)，使用前重新核验。
+
+## DSH 0.3 pi-ai 路由目录与托管登录
+
+DSH 0.3 的 Models 设置页为内建 pi-ai 路由保存密钥时通常只写 `providers.<route>.apiKeyEnv = <ROUTE>_API_KEY`，不写目录自带的 `baseURL`；通过 OAuth／交互式登录的凭据则写入凭据记录 `llm-pi-ai/<route>`，不写 `apiKeyEnv`。
+
+- Host 合并 `llm.listConfigurableProviders()` 的 `defaultBaseURL` / `nativeAuth.env` 与 pi-ai 1.9 内建表（[provider-refs.ts](https://github.com/takboo/dsh-usage-state/blob/main/src/host/provider-refs.ts)），仅在供应商未显式声明 `baseURL` 时补齐目录端点；显式 `baseURL` 始终优先。
+- 凭据查找顺序为：插件内显式 `apiKeyRef` → 供应商声明的 `apiKeyEnv` → DSH 派生 `<ROUTE>_API_KEY` 与 pi-ai 原生环境变量 → 同路由 `llm-pi-ai/<route>` 登录记录 →（仅官方 origin）数据源默认凭据名。已声明的 `apiKeyEnv` 缺值时不回退到其他密钥。
+- `llm-pi-ai/<route>` 记录支持 `{ kind: 'api-key', key }` 与 `{ kind: 'grant', payload: { type: 'oauth', access, expires } }`。过期 OAuth grant 不用于查询，也不由本插件刷新（刷新属于 pi-ai 带锁的 `modify()` 路径）；自定义 origin 覆盖绝不接收该路由的登录记录。
+
+MiniMax 契约见 [MiniMax M Plan 用量说明](https://platform.minimax.cn/docs/m-plan/usage-rules) 与 [MiniMax 官方 CLI](https://github.com/MiniMax-AI/cli/blob/main/src/client/endpoints.ts)，归一化与 fixture 见 [minimax.ts](https://github.com/takboo/dsh-usage-state/blob/main/src/host/sources/minimax.ts) 与 [minimax.test.ts](https://github.com/takboo/dsh-usage-state/blob/main/tests/sources/minimax.test.ts)。
 
 ## OpenAI Admin 本月消费
 

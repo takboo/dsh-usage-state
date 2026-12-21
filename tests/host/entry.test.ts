@@ -536,7 +536,7 @@ test('getState reads the configured model and returns its balance', async () => 
 
   assert.deepEqual(urls, ['https://api.deepseek.com/user/balance'])
   assert.deepEqual(state.snapshots['deepseek:api']?.balances, [{ amount: 66.28, currency: 'CNY' }])
-  assert.equal(state.sources.length, 6)
+  assert.equal(state.sources.length, 8)
   assert.equal(state.sources.find(source => source.id === 'openai')?.unavailable?.reason, 'openai-public-api')
 })
 
@@ -924,7 +924,8 @@ test('Kimi and Moonshot auto discovery reads separate credentials, crosses RPC, 
     { url: 'https://api.moonshot.ai/v1/users/me/balance', key: 'Bearer fake-wallet' },
     { url: 'https://api.kimi.ai/coding/v1/usages', key: 'Bearer fake-code' },
   ])
-  assert.deepEqual(state.snapshots['kimi:api']?.balances, [{ amount: 100, currency: 'CNY' }])
+  // `api.moonshot.ai` is Moonshot's Global host, which settles in USD rather than CNY.
+  assert.deepEqual(state.snapshots['kimi:api']?.balances, [{ amount: 100, currency: 'USD' }])
   assert.deepEqual(state.snapshots['kimi:coding-plan']?.windows, [{ id: '5h', usedPercent: 25 }, { id: 'month', usedPercent: 50 }])
   const invocation = TYPERT.invocations.find(invocation => invocation.method === 'getState')!
   const codec = invocation.result.create() as { parse(value: unknown): unknown }
@@ -1081,4 +1082,237 @@ test('arbitrary account service errors never expose grants in RPC failures', asy
   const state = await h.service.getState(false)
   assert.equal(state.snapshots['deepseek:account']?.error?.kind, 'http')
   assert.doesNotMatch(JSON.stringify(state), /first-login|private details/)
+})
+
+test('DSH 0.3 built-in Kimi, Moonshot and MiniMax routes work without explicit baseURL', async () => {
+  const records: Record<string, unknown> = {
+    'llm-pi-ai/kimi-coding': { kind: 'grant', payload: { type: 'oauth', access: 'kimi-oauth-access', refresh: 'refresh-secret', expires: Date.now() + 600_000 } },
+  }
+  const keys: Record<string, string> = { MOONSHOTAI_API_KEY: 'moonshot-global-key', MINIMAX_CN_API_KEY: 'minimax-cn-key' }
+  const host = contextStub({ settings: { 'llm-pi-ai': { providers: {
+    'kimi-coding': {},
+    moonshotai: { apiKeyEnv: 'MOONSHOTAI_API_KEY' },
+    'minimax-cn': { apiKeyEnv: 'MINIMAX_CN_API_KEY' },
+  } } } })
+  const get = host.ctx.get.bind(host.ctx)
+  host.ctx.get = name => name === 'llm'
+    ? {
+        listProviders: () => [{ id: 'kimi-coding' }, { id: 'moonshotai' }, { id: 'minimax-cn' }],
+        listConfigurableProviders: () => [
+          { provider: 'kimi-coding', defaultBaseURL: 'https://api.kimi.com/coding/v1', nativeAuth: { env: ['KIMI_API_KEY'], oauth: true } },
+          { provider: 'moonshotai', defaultBaseURL: 'https://api.moonshot.ai/v1', nativeAuth: { env: ['MOONSHOT_API_KEY'], oauth: false } },
+          { provider: 'minimax-cn', defaultBaseURL: 'https://api.minimaxi.com/anthropic', nativeAuth: { env: ['MINIMAX_CN_API_KEY'], oauth: false } },
+        ],
+      }
+    : name === 'credentials'
+      ? {
+          resolve: async (ref: string) => keys[ref] === undefined ? undefined : { value: keys[ref]!, source: 'store' },
+          describe: async (ref: string) => ({ configured: keys[ref] !== undefined, writable: true }),
+          readRecord: async (key: string) => records[key],
+        }
+      : get(name)
+  const requests: Array<{ url: string; authorization?: string; userAgent?: string }> = []
+  const service = createUsageState(host.ctx, deps(host, { fetch: async (url, init) => {
+    requests.push({ url, authorization: init.headers.authorization, userAgent: init.headers['user-agent'] })
+    if (url.includes('kimi.com')) return { ok: true, status: 200, json: async () => ({ usages: { limit_5h: { used_ratio: 0.2 }, limit_month_total: { used_ratio: 0.4 } } }) }
+    if (url.includes('moonshot.ai')) return { ok: true, status: 200, json: async () => ({ code: 0, data: { available_balance: 49.58 } }) }
+    return { ok: true, status: 200, json: async () => ({ model_remains: [{ model_name: 'general', current_interval_used_percent: '8%', current_weekly_used_percent: '19%', end_time: 1796731215319, weekly_end_time: 1797274352477 }], base_resp: { status_code: 0 } }) }
+  } }))
+  try {
+    const state = await service.getState(true)
+    assert.deepEqual([...requests].sort((a, b) => a.url.localeCompare(b.url)), [
+      { url: 'https://api.kimi.com/coding/v1/usages', authorization: 'Bearer kimi-oauth-access', userAgent: 'KimiCLI/1.6' },
+      { url: 'https://api.minimax.cn/backend/account/token_plan/remains_percent', authorization: 'Bearer minimax-cn-key', userAgent: undefined },
+      { url: 'https://api.moonshot.ai/v1/users/me/balance', authorization: 'Bearer moonshot-global-key', userAgent: undefined },
+    ])
+    assert.deepEqual(state.snapshots['kimi:coding-plan']?.windows.map(window => window.id), ['5h', 'month'])
+    assert.deepEqual(state.snapshots['kimi:api']?.balances, [{ amount: 49.58, currency: 'USD' }])
+    assert.deepEqual(state.snapshots['minimax:coding-plan']?.windows.map(window => window.id), ['5h', '7d'])
+    const report = await service.describeCredentials()
+    assert.equal(report.credentials['kimi:coding-plan']?.ref, 'llm-pi-ai/kimi-coding')
+    assert.equal(report.credentials['minimax:coding-plan']?.ref, 'MINIMAX_CN_API_KEY')
+    assert.equal(JSON.stringify({ state, report }).includes('kimi-oauth-access'), false)
+    assert.equal(JSON.stringify({ state, report }).includes('refresh-secret'), false)
+  } finally { host.dispose() }
+})
+
+test('stored pi-ai OAuth logins are never sent to custom origin overrides', async () => {
+  const host = contextStub({
+    settings: {
+      'usage-state': { providers: { 'kimi-coding': { mode: 'coding-plan', baseUrl: 'https://relay.example', apiKeyRef: 'RELAY_KEY' } } },
+      'llm-pi-ai': { providers: { 'kimi-coding': {} } },
+    },
+  })
+  const get = host.ctx.get.bind(host.ctx)
+  host.ctx.get = name => name === 'llm' ? { listProviders: () => [{ id: 'kimi-coding' }] }
+    : name === 'credentials' ? {
+        resolve: async (ref: string) => ref === 'RELAY_KEY' ? { value: 'relay-key', source: 'store' } : undefined,
+        describe: async (ref: string) => ({ configured: ref === 'RELAY_KEY', writable: true }),
+        readRecord: async () => ({ kind: 'grant', payload: { type: 'oauth', access: 'oauth-secret', expires: Date.now() + 60_000 } }),
+      } : get(name)
+  const seen: string[] = []
+  const service = createUsageState(host.ctx, deps(host, { fetch: async (_url, init) => {
+    seen.push(init.headers.authorization ?? '')
+    return { ok: true, status: 200, json: async () => ({ usages: { limit_5h: { used_ratio: 0.1 } } }) }
+  } }))
+  try {
+    await service.getState(true)
+    assert.deepEqual(seen, ['Bearer relay-key'])
+  } finally { host.dispose() }
+})
+
+test('an explicit owner apiKeyEnv that is unset does not fall back to the stored login record', async () => {
+  const host = contextStub({
+    settings: { 'llm-pi-ai': { providers: { 'kimi-coding': { apiKeyEnv: 'MISSING_KIMI_KEY' } } } },
+  })
+  const get = host.ctx.get.bind(host.ctx)
+  host.ctx.get = name => name === 'llm' ? { listProviders: () => [{ id: 'kimi-coding' }] }
+    : name === 'credentials' ? {
+        resolve: async () => undefined,
+        describe: async () => ({ configured: false, writable: true }),
+        readRecord: async () => ({ kind: 'grant', payload: { type: 'oauth', access: 'oauth-secret', expires: Date.now() + 60_000 } }),
+      } : get(name)
+  const { fetch, urls } = fetchStub()
+  const service = createUsageState(host.ctx, deps(host, { fetch }))
+  try {
+    const state = await service.getState(true)
+    assert.deepEqual(urls, [])
+    assert.equal(state.snapshots['kimi:coding-plan']?.error?.kind, 'config')
+    const report = await service.describeCredentials()
+    assert.equal(report.credentials['kimi:coding-plan']?.configured, false)
+    assert.equal(JSON.stringify(report).includes('oauth-secret'), false)
+  } finally { host.dispose() }
+})
+
+test('custom OpenAI-compatible gateways read RouterHub balance and never poll unknown relays as Sub2API', async () => {
+  const keys: Record<string, string> = { ROUTERHUB_API_KEY: 'sk-routerhub-test' }
+  const host = contextStub({
+    settings: { 'llm-pi-ai': { providers: {
+      routerhub: { baseURL: 'https://routerhub.si/v1', apiKeyEnv: 'ROUTERHUB_API_KEY' },
+      'plain-relay': { baseURL: 'https://plain-relay.example/v1', apiKeyEnv: 'PLAIN_RELAY_KEY' },
+    } } },
+  })
+  const get = host.ctx.get.bind(host.ctx)
+  host.ctx.get = name => name === 'llm' ? { listProviders: () => [{ id: 'routerhub' }, { id: 'plain-relay' }] }
+    : name === 'credentials' ? {
+        resolve: async (ref: string) => ref === 'ROUTERHUB_API_KEY' ? { value: 'sk-routerhub-test', source: 'store' } : undefined,
+        describe: async (ref: string) => ({ configured: ref === 'ROUTERHUB_API_KEY', writable: true }),
+      } : get(name)
+  const urls: string[] = []
+  const service = createUsageState(host.ctx, deps(host, { fetch: async url => {
+    urls.push(url)
+    return { ok: true, status: 200, json: async () => ({ currency: 'USD', available_cents: 427 }) }
+  } }))
+  try {
+    const state = await service.getState(true)
+    assert.deepEqual(urls, ['https://routerhub.si/v1/balance'])
+    assert.deepEqual(state.snapshots['routerhub:api']?.balances, [{ amount: 4.27, currency: 'USD' }])
+    assert.equal(state.snapshots['sub2api:api'], undefined)
+    assert.deepEqual(state.endpointHints, {
+      routerhub: 'https://routerhub.si',
+      'plain-relay': 'https://plain-relay.example',
+    })
+    const report = await service.describeCredentials()
+    assert.deepEqual(Object.keys(report.credentials), ['routerhub:api'])
+    assert.equal(JSON.stringify({ state, report }).includes('sk-routerhub-test'), false)
+  } finally { host.dispose() }
+})
+
+test('built-in pi-ai route with custom baseURL and no apiKeyEnv never sends official keys to the custom origin', async () => {
+  for (const scenario of [
+    { provider: 'moonshotai', baseURL: 'https://relay.example/v1', key: 'kimi:api' },
+    { provider: 'kimi-coding', baseURL: 'https://relay.example/coding/v1', key: 'kimi:coding-plan' },
+    { provider: 'minimax-cn', baseURL: 'https://relay.example/anthropic', key: 'minimax:coding-plan' },
+  ]) {
+    const keys: Record<string, string> = {
+      MOONSHOT_API_KEY: 'fake-moonshot-official',
+      MOONSHOTAI_API_KEY: 'fake-moonshot-derived',
+      KIMI_API_KEY: 'fake-kimi-official',
+      KIMI_CODING_API_KEY: 'fake-kimi-derived',
+      MINIMAX_CN_API_KEY: 'fake-minimax-cn-official',
+      MINIMAX_API_KEY: 'fake-minimax-official',
+    }
+    const host = contextStub({
+      settings: { 'llm-pi-ai': { providers: { [scenario.provider]: { baseURL: scenario.baseURL } } } },
+    })
+    const get = host.ctx.get.bind(host.ctx)
+    host.ctx.get = name => name === 'llm' ? { listProviders: () => [{ id: scenario.provider }] }
+      : name === 'credentials' ? {
+          resolve: async (ref: string) => keys[ref] === undefined ? undefined : { value: keys[ref]!, source: 'env' },
+          describe: async (ref: string) => ({ configured: keys[ref] !== undefined, source: 'env', writable: false }),
+          readRecord: async () => ({ kind: 'api-key', key: 'fake-stored-login-key' }),
+        } : get(name)
+    const requests: Array<{ url: string; authorization: string | undefined }> = []
+    const service = createUsageState(host.ctx, deps(host, { fetch: async (url, init) => {
+      requests.push({ url, authorization: init.headers.authorization })
+      return { ok: true, status: 200, json: async () => ({}) }
+    } }))
+    try {
+      const state = await service.getState(true)
+      assert.deepEqual(requests, [], scenario.provider)
+      assert.equal(state.snapshots[scenario.key]?.error?.kind, 'config', scenario.provider)
+      const report = await service.describeCredentials()
+      assert.equal(report.credentials[scenario.key]?.configured, false, scenario.provider)
+      for (const secret of [...Object.values(keys), 'fake-stored-login-key']) {
+        assert.equal(JSON.stringify({ state, report }).includes(secret), false, `${scenario.provider}: ${secret}`)
+      }
+    } finally { host.dispose() }
+  }
+})
+
+test('minimax-cn recognizes api.minimaxi.com as official so managed llm-pi-ai/minimax-cn login works', async () => {
+  const host = contextStub({
+    settings: { 'llm-pi-ai': { providers: { 'minimax-cn': {} } } },
+  })
+  const get = host.ctx.get.bind(host.ctx)
+  host.ctx.get = name => name === 'llm'
+    ? {
+        listProviders: () => [{ id: 'minimax-cn' }],
+        listConfigurableProviders: () => [
+          { provider: 'minimax-cn', defaultBaseURL: 'https://api.minimaxi.com/anthropic', nativeAuth: { env: ['MINIMAX_CN_API_KEY'], oauth: false } },
+        ],
+      }
+    : name === 'credentials'
+      ? {
+          resolve: async () => undefined,
+          describe: async () => ({ configured: false, writable: true }),
+          readRecord: async (key: string) => key === 'llm-pi-ai/minimax-cn'
+            ? { kind: 'api-key', key: 'fake-minimax-managed-key' }
+            : undefined,
+        }
+      : get(name)
+  const requests: Array<{ url: string; authorization: string | undefined }> = []
+  const service = createUsageState(host.ctx, deps(host, { fetch: async (url, init) => {
+    requests.push({ url, authorization: init.headers.authorization })
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        model_remains: [{
+          model_name: 'general',
+          current_interval_used_percent: '12%',
+          current_weekly_used_percent: '34%',
+          end_time: 1796731215319,
+          weekly_end_time: 1797274352477,
+        }],
+        base_resp: { status_code: 0 },
+      }),
+    }
+  } }))
+  try {
+    const state = await service.getState(true)
+    assert.deepEqual(requests, [{
+      url: 'https://api.minimax.cn/backend/account/token_plan/remains_percent',
+      authorization: 'Bearer fake-minimax-managed-key',
+    }])
+    assert.deepEqual(state.snapshots['minimax:coding-plan']?.windows, [
+      { id: '5h', usedPercent: 12, resetsAt: 1796731215319 },
+      { id: '7d', usedPercent: 34, resetsAt: 1797274352477 },
+    ])
+    const report = await service.describeCredentials()
+    assert.equal(report.credentials['minimax:coding-plan']?.configured, true)
+    assert.equal(report.credentials['minimax:coding-plan']?.ref, 'llm-pi-ai/minimax-cn')
+    assert.equal(report.credentials['minimax:coding-plan']?.source, 'login')
+    assert.equal(JSON.stringify({ state, report }).includes('fake-minimax-managed-key'), false)
+  } finally { host.dispose() }
 })

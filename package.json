@@ -7,7 +7,7 @@
   "license": "MIT",
   "engines": {
     "node": ">=20",
-    "dsh": "^0.2.0-rc.2 || ^0.2.1-rc.1 || 0.2.2-rc.3"
+    "dsh": "^0.2.0-rc.2 || ^0.2.1-rc.1 || 0.2.2-rc.3 || ^0.3.0-rc.2"
   },
   "scripts": {
     "test": "node --import ./tests/support/client-render-hook.mjs --test",
@@ -38,28 +38,28 @@
     "./locale/zh.json": "./locale/zh.json"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.0.5",
-    "@deepseek-ai/dsh-client-locale": "^0.2.0-rc.2",
-    "@deepseek-ai/dsh-client-store": "^0.2.0-rc.2",
-    "@deepseek-ai/dsh-client-ui-conversation": "^0.2.0-rc.2",
-    "@deepseek-ai/dsh-client-ui-slots": "^0.2.0-rc.2",
-    "@deepseek-ai/dsh-typert-loader": "^0.2.0-rc.2",
-    "@deepseek-ai/dsh-typert-registry": "^0.2.0-rc.2",
-    "@deepseek-ai/schemastery": "^3.18.3",
+    "@deepseek-ai/cordis": "^4.2.0",
+    "@deepseek-ai/dsh-client-locale": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-client-store": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-client-ui-conversation": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-client-ui-slots": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-typert-loader": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-typert-registry": "^0.3.0-rc.2",
+    "@deepseek-ai/schemastery": "^3.20.0",
     "@types/node": "^26.6.5",
-    "@types/react": "~18.3.1",
-    "@types/react-dom": "~18.3.1",
-    "@types/react-test-renderer": "18.3.1",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "react-test-renderer": "18.3.1",
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "~19.3.0",
+    "@types/react-test-renderer": "19.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-test-renderer": "19.3.1",
     "tsdown": "^0.23.2",
     "typescript": "^5.9.2",
     "unrun": "^0.3.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-settings": "^0.2.0-rc.2 || ^0.2.1-rc.1 || 0.2.2-rc.3",
-    "@deepseek-ai/schemastery": "^3.18.3"
+    "@deepseek-ai/dsh-settings": "^0.2.0-rc.2 || ^0.2.1-rc.1 || 0.2.2-rc.3 || ^0.3.0-rc.2",
+    "@deepseek-ai/schemastery": "^3.18.3 || ^3.20.0"
   },
   "dependencies": {
     "zod": "4.6.7"

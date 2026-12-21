@@ -46,6 +46,10 @@ export function apply(ctx: ClientContextLike): void {
       return service.describeCredentials()
     },
     modelCatalog: async () => {
+      // DSH 0.2.3-alpha.3 moved the catalog to `remote.models.catalog()`. Read it
+      // without a hard `inject` so profiles on either host generation still start.
+      const models = remoteService<{ catalog(): Promise<RemoteResult<ModelCatalogLike>> }>(ctx, 'remote.models')
+      if (models !== undefined) return models.catalog()
       const session = remoteService<{ modelCatalog(): Promise<RemoteResult<ModelCatalogLike>> }>(ctx, 'remote.session')
       if (session === undefined) return { ok: false, error: { message: 'model catalog unavailable' } }
       return session.modelCatalog()

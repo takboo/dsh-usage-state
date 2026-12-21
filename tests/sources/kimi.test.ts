@@ -188,3 +188,16 @@ test('Kimi rejects malformed quota values and HTTP-200 error envelopes', () => {
     assert.throws(() => kimi.parse({ ...error, data: { available_balance: 100 } }, 'api'), SourceError)
   }
 })
+
+test('readUsage attributes a currency-less Global Moonshot mirror balance to USD', async () => {
+  const { readUsage } = await import('../../src/host/read.ts')
+  const reading = await readUsage(
+    { source: kimi, mode: 'api', apiKey: 'sk-global' },
+    {
+      fetch: async url => url.startsWith('https://api.moonshot.cn')
+        ? { ok: false, status: 401, json: async () => ({}) }
+        : { ok: true, status: 200, json: async () => ({ code: 0, data: { available_balance: 12.5 } }) },
+    },
+  )
+  assert.deepEqual(reading.balances, [{ amount: 12.5, currency: 'USD' }])
+})

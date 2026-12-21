@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
 /** Plugin-owned controls: native semantics, with only theme aliases shared with the shell. */
 export function ControlStyles() {
@@ -67,8 +68,35 @@ export function Tag({ tone = 'neutral', children }: { tone?: 'neutral' | 'succes
   return <span className="dsh-usage-state-tag" data-tone={tone}>{children}</span>
 }
 
-/** Kept inside its owner tree; no portal, global stylesheet, or body mutation. */
-export function Tooltip({ label, side = 'top', children }: { label: string; side?: 'top' | 'bottom'; children: ReactNode }) {
+/**
+ * Resolve the body element that should own the fixed-position bubble.
+ *
+ * The composer seat uses `will-change: transform` (and sticky positioning), which
+ * makes it the containing block for `position: fixed` descendants. A bubble kept
+ * inside that subtree is positioned against the seat, ends up far from the anchor
+ * and can flash scrollbars/layout on every hover. Portaling to the owner document's
+ * body restores viewport-relative coordinates; it stays hidden until placed.
+ */
+export function tooltipPortalTarget(anchor: HTMLElement | null, enabled = true): HTMLElement | null {
+  if (!enabled || anchor === null) return null
+  const body = anchor.ownerDocument?.body
+  return body != null && body.nodeType === 1 ? body : null
+}
+
+/**
+ * Hover/focus description for a status segment.
+ *
+ * While closed the bubble stays as a hidden child of the anchor (SSR/test friendly).
+ * Once open in a browser it is portaled to the body as a `pointer-events: none`
+ * fixed layer, so hovering cannot trigger a leave/enter loop and the composer's
+ * transformed ancestor cannot shift it.
+ */
+export function Tooltip({ label, side = 'top', portal = true, children }: {
+  label: string
+  side?: 'top' | 'bottom'
+  portal?: boolean
+  children: ReactNode
+}) {
   const id = useId()
   const anchor = useRef<HTMLSpanElement>(null)
   const bubble = useRef<HTMLSpanElement>(null)
@@ -76,6 +104,10 @@ export function Tooltip({ label, side = 'top', children }: { label: string; side
   const focused = useRef(false)
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<{ left: number; top: number; side: 'top' | 'bottom' }>()
+  const close = () => {
+    setOpen(false)
+    setPosition(undefined)
+  }
 
   useEffect(() => {
     if (!open) return
@@ -94,7 +126,7 @@ export function Tooltip({ label, side = 'top', children }: { label: string; side
         side: below ? 'bottom' : 'top',
       })
     }
-    const dismiss = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
+    const dismiss = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
     place()
     view.addEventListener('resize', place)
     view.addEventListener('scroll', place, true)
@@ -106,24 +138,30 @@ export function Tooltip({ label, side = 'top', children }: { label: string; side
     }
   }, [open, side, label])
 
+  const portalTarget = open ? tooltipPortalTarget(anchor.current, portal) : null
+  const tooltip = (
+    <span ref={bubble} id={id} role="tooltip" hidden={!open} data-side={position?.side ?? side}
+      style={{ position: 'fixed', zIndex: 1100, pointerEvents: 'none',
+        left: position?.left ?? 0, top: position?.top ?? 0,
+        visibility: position === undefined ? 'hidden' : undefined, width: 'max-content', maxWidth: 'min(50vw, 360px)',
+        paddingTop: (position?.side ?? side) === 'bottom' ? '6px' : 0,
+        paddingBottom: (position?.side ?? side) === 'top' ? '6px' : 0,
+        fontSize: '13px', lineHeight: '20px', fontWeight: 400, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
+      <span style={{ display: 'block', padding: '3px 7px', borderRadius: '4px',
+        background: 'var(--dsw-alias-bg-overlay)', color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l1)' }}>{label}</span>
+    </span>
+  )
+
   return (
     <span ref={anchor} data-usage-tooltip-anchor="" tabIndex={0} aria-describedby={id}
       style={{ display: 'inline-flex' }}
       onMouseEnter={() => { hovered.current = true; setOpen(true) }}
-      onMouseLeave={() => { hovered.current = false; if (!focused.current) setOpen(false) }}
+      onMouseLeave={() => { hovered.current = false; if (!focused.current) close() }}
       onFocus={() => { focused.current = true; setOpen(true) }}
-      onBlur={() => { focused.current = false; if (!hovered.current) setOpen(false) }}
-      onKeyDown={event => { if (event.key === 'Escape') setOpen(false) }}>
+      onBlur={() => { focused.current = false; if (!hovered.current) close() }}
+      onKeyDown={event => { if (event.key === 'Escape') close() }}>
       {children}
-      <span ref={bubble} id={id} role="tooltip" hidden={!open} data-side={position?.side ?? side}
-        style={{ position: 'fixed', zIndex: 100, left: position?.left ?? 0, top: position?.top ?? 0,
-          visibility: position === undefined ? 'hidden' : undefined, width: 'max-content', maxWidth: 'min(50vw, 360px)',
-          paddingTop: (position?.side ?? side) === 'bottom' ? '6px' : 0,
-          paddingBottom: (position?.side ?? side) === 'top' ? '6px' : 0,
-          fontSize: '13px', lineHeight: '20px', fontWeight: 400, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
-        <span style={{ display: 'block', padding: '3px 7px', borderRadius: '4px',
-          background: 'var(--dsw-alias-bg-overlay)', color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l1)' }}>{label}</span>
-      </span>
+      {portalTarget === null ? tooltip : createPortal(tooltip, portalTarget)}
     </span>
   )
 }

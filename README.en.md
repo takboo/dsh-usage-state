@@ -24,7 +24,7 @@ DeepSeek · ¥58.13
 
 ## Install
 
-Requires DSH matching `^0.2.0-rc.2 || ^0.2.1-rc.1 || 0.2.2-rc.3`. The prebuilt plugin declares Node ≥20. The commands below target the Web `web` profile. Desktop users can install into the Desktop profile through the plugin manager.
+Requires DSH matching `^0.2.0-rc.2 || ^0.2.1-rc.1 || 0.2.2-rc.3 || ^0.3.0-rc.2`. The prebuilt plugin declares Node ≥20. The commands below target the Web `web` profile. Desktop users can install into the Desktop profile through the plugin manager.
 
 Install from npm:
 
@@ -67,7 +67,9 @@ Version 0.4.15 introduces the plugin-row settings entry and draft workflow below
 | DeepSeek account sign-in | CNY/USD recharge and bonus balance | — | Current Harness login |
 | Official OpenAI | No ordinary-key balance API; explicit Admin mode reports organization-wide UTC-month USD spend, not balance | — | Separate manual adminKeyRef; no auto key lookup |
 | z.ai / Zhipu GLM | — | 5h / 7d used % | ZAI_API_KEY and related refs |
-| Kimi / Moonshot | CNY balance | Kimi Code subscription windows | MOONSHOT_API_KEY / KIMI_CODING_API_KEY |
+| Kimi / Moonshot | China CNY / Global USD balance | Kimi Code subscription windows (API Key or OAuth sign-in) | MOONSHOT_API_KEY / MOONSHOTAI_API_KEY / KIMI_CODING_API_KEY / KIMI_API_KEY |
+| MiniMax | `sk-api-` pay-as-you-go wallet balance (CNY/USD) | M Plan / Token Plan 5h / 7d used % (unlimited windows hidden) | MINIMAX_CN_API_KEY / MINIMAX_API_KEY |
+| RouterHub | USD wallet balance (`/v1/balance`) | — | ROUTERHUB_API_KEY |
 | OpenCode Zen Go | — | 5h / 7d / 30d used % | OPENCODE_GO_API_KEY / OPENCODE_API_KEY |
 | Sub2API | Balance or key allowance | Depends on the instance, e.g. 5h / 1d / 7d / 30d | SUB2API_API_KEY and instance URL |
 
@@ -81,7 +83,11 @@ Version 0.4.15 introduces the plugin-row settings entry and draft workflow below
 
 Official-source detection uses the exact parsed hostname `api.openai.com`, not model names, protocol compatibility, or substring matching. Third-party gateways require their own balance protocol. Admin transport is stricter: it always uses `https://api.openai.com/v1/organization/costs` with redirects rejected, ignoring HTTP/custom-port/gateway endpoint overrides. Explicitly select the OpenAI source to associate a gateway model route with official organization spend; the plugin cannot infer that these accounts match. Credential changes and UTC month rollover clear old spend; failures retain values only for the same identity and month. Only the first effective provider owns each source+mode target; this is not independent multi-organization support.
 
-Kimi Code routes `kimi-code`, `kimi-coding`, and `kimi-for-coding`, plus custom providers declaring `api.kimi.com` / `api.kimi.ai`, automatically read subscription usage. The plugin displays only returned windows: 5h, 7d, monthly total, and monthly code usage. Moonshot regional APIs retain CNY balance mode. Explicit settings take precedence.
+Kimi Code routes `kimi-code`, `kimi-coding`, and `kimi-for-coding`, plus custom providers declaring `api.kimi.com` / `api.kimi.ai`, automatically read subscription usage. The plugin displays only returned windows: 5h, 7d, monthly total, and monthly code usage, and can reuse DSH 0.3's stored Kimi Code OAuth sign-in. Moonshot China (`api.moonshot.cn`) and Global (`api.moonshot.ai`) report CNY and USD balances respectively.
+
+MiniMax routes `minimax` and `minimax-cn` follow the official CLI's key split: `sk-api-` pay-as-you-go keys read wallet balance (CNY in China, USD globally, preserving zero and debt), while other keys read M Plan / Token Plan 5h and 7d windows; unlimited windows (such as Scale's missing 5h cap) stay hidden. When DSH 0.3 saves only `apiKeyEnv` without `baseURL`, the plugin resolves the region from pi-ai's built-in route catalog.
+
+RouterHub (`routerhub` or `routerhub.si`) automatically reads its USD wallet balance from `/v1/balance`. Unrecognized custom OpenAI-compatible gateways are no longer blindly probed as Sub2API at `/v1/usage`; they stay unconfigured until you explicitly pick `Sub2API` under the provider's Advanced → Source settings.
 
 Percentages mean **used**. z.ai keys belong to their China/global region; China is the default endpoint and failures may try the mirror. The current cache merges by source and mode, so separate keys/instances must not be treated as supported independent accounts. Endpoints, field semantics and extension steps are in the [adapter guide (Chinese)](https://github.com/takboo/dsh-usage-state/blob/main/docs/adapters.md).
 

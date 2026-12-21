@@ -1,4 +1,5 @@
 import type { UsageMode, UsageReading } from '../shared/types.ts'
+import { originOf } from '../shared/providers.ts'
 import type { ResolvedTargetCredential } from './refresh.ts'
 import { readOpenAICosts } from './sources/openai.ts'
 import type { SourceFailureKind, UsageRequest, UsageSource } from './sources/types.ts'
@@ -90,7 +91,9 @@ export async function readUsage(input: ReadInput, deps: ReaderDeps): Promise<Usa
     try {
       const payload = await fetchPayload(request, deps)
       ensureActive(deps.signal)
-      return input.source.parse(payload, input.mode, requestInput)
+      // Parsers that infer currency from the host (Moonshot Global, MiniMax Global)
+      // must see the mirror that actually answered, not only the unpinned input.
+      return input.source.parse(payload, input.mode, { ...requestInput, baseUrl: originOf(request.url) ?? requestInput.baseUrl })
     } catch (error) {
       ensureActive(deps.signal)
       const failure = toSourceError(error)
