@@ -20,7 +20,21 @@ export interface CredentialCandidate {
 
 export interface CredentialDescription {
   candidates: CredentialCandidate[]
+  /**
+   * True only when every credential half this source+mode requires is configured:
+   * both Access Key and Secret Key for signed pairs, or the single key otherwise.
+   */
   configured: boolean
+  /**
+   * Candidates for the second half of a signed credential pair (Volcengine AK/SK),
+   * in probe order (explicit `secretKeyRef` override first). Absent on bearer-only
+   * sources.
+   */
+  secretCandidates?: CredentialCandidate[]
+  /** Ref of the resolved Secret Key half, when a candidate is configured. */
+  secretRef?: string
+  /** True when the source needs a Secret Key half and none of its candidates is configured. */
+  secretMissing?: boolean
   ref?: string
   source?: string
   /** Whether the resolved ref could be written from the settings page. */

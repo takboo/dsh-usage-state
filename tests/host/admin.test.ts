@@ -196,7 +196,6 @@ test('assembled plugin never discovers an Admin key and uses the selected key on
       },
       on: () => () => {}, provide: () => {},
       effect: callback => { const cleanup = callback(); if (cleanup !== undefined) cleanups.push(cleanup) },
-      timeout: () => () => {}, interval: () => () => {},
     }
     const service = createUsageState(ctx, {
       config: { get: () => ({ providers: { openai: { mode: 'admin', sourceId: 'openai', adminKeyRef, apiKeyRef: 'INFERENCE', baseUrl: 'http://evil.example:8080' } }, sources: { openai: { apiKeyRef: 'LEGACY' } } }) },

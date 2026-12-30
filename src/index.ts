@@ -3,7 +3,7 @@ import { DEFAULT_CONFIG, type UsageStateConfig } from './shared/config.ts'
 import { originOf } from './shared/providers.ts'
 import { toSourceCatalog } from './host/catalog.ts'
 import { withCredentialFallback, type FallbackDeps } from './host/credential-fallback.ts'
-import { describeCredentials, resolveApiKey, type CredentialLookup } from './host/credentials.ts'
+import { describeCredentials, resolveApiKey, resolveSecret, type CredentialLookup } from './host/credentials.ts'
 import { collectProviderCatalog, providerCredentialRefs, providerEndpointHints, type ProviderCatalogEntry } from './host/provider-refs.ts'
 import { createProviderLoginLookup } from './host/provider-login.ts'
 import { createTargetReader, type FetchLike } from './host/read.ts'
@@ -24,9 +24,12 @@ export interface PluginContextLike {
   on(event: string, handler: (...args: unknown[]) => void): () => void
   effect(callback: () => (() => void) | void, label?: string): void
   provide(name: string, value: unknown): void
-  /** From the cordis timer plugin (see `inject` below). */
-  timeout(callback: () => void, delay: number): () => void
-  interval(callback: () => void, delay: number): () => void
+}
+
+/** The slice of the cordis timer service the refresh clock needs. */
+interface PluginTimerLike {
+  timeout(callback: () => void, delay: number): unknown
+  interval(callback: () => void, delay: number): unknown
 }
 
 export interface UsageStateDeps {
@@ -46,8 +49,14 @@ export interface UsageStateDeps {
 }
 
 export const name = 'usage-state'
-/** `timer` is what provides `ctx.timeout` / `ctx.interval`. */
-export const inject = ['timer']
+/**
+ * No static `inject`: the cordis timer service was renamed `timer` → `std:timer`
+ * in DSH 0.4, and a static declaration can only ever match one generation (the
+ * fiber waits for the named service instead of activating). The clock resolves
+ * the service at runtime and falls back to global timers, so one build serves
+ * DSH 0.2 / 0.3 / 0.4 hosts. See `timerService()` below.
+ */
+export const inject: string[] = []
 /**
  * The plugin's configuration schema. The loader resolves it from this module
  * export (`entry.fiber.runtime.Config`) and validates the row's `config` through
@@ -239,6 +248,36 @@ export function createUsageState(ctx: PluginContextLike, deps: UsageStateDeps = 
     return { ids, hints: providerEndpointHints(readNamespace(ctx, 'llm-pi-ai'), providerCatalog(), ids) }
   }
 
+  /**
+   * 0.4 renamed the cordis timer service `timer` → `std:timer`; resolve at
+   * runtime so a single build serves every declared host generation.
+   */
+  const timerService = (): PluginTimerLike | undefined => {
+    for (const name of ['std:timer', 'timer']) {
+      const service = ctx.get(name) as PluginTimerLike | undefined
+      if (service !== undefined && typeof service.timeout === 'function' && typeof service.interval === 'function') {
+        return service
+      }
+    }
+    // Test doubles expose the mixin methods as context members (the real hosts
+    // serve them through `ctx.get` above; property reads are inject-guarded
+    // there, hence the try).
+    try {
+      const mixin = ctx as { timeout?: unknown; interval?: unknown }
+      if (typeof mixin.timeout === 'function' && typeof mixin.interval === 'function') {
+        const timeout = mixin.timeout as (callback: () => void, delay: number) => unknown
+        const interval = mixin.interval as (callback: () => void, delay: number) => unknown
+        return {
+          timeout: (callback: () => void, delay: number) => timeout(callback, delay),
+          interval: (callback: () => void, delay: number) => interval(callback, delay),
+        }
+      }
+    } catch {
+      // cordis rejects undeclared property reads on real contexts.
+    }
+    return undefined
+  }
+
   const targets = (): UsageTarget[] => {
     const { ids, hints } = providerFacts()
     const piAiSettings = readNamespace(ctx, 'llm-pi-ai')
@@ -283,15 +322,19 @@ export function createUsageState(ctx: PluginContextLike, deps: UsageStateDeps = 
       ...(source.id === 'minimax' ? ['https://api.minimaxi.com'] : []),
     ]
     const officialOrigin = target.baseUrl === undefined || (origin !== undefined && defaultOrigins.includes(origin))
+    // A signed AK/SK pair never takes the route's inference login or key as its
+    // Access Key: those belong to Ark model calls, not the billing account.
+    const signed = (source?.secretRefs?.(target.mode)?.length ?? 0) > 0
     return {
       ...(overrideRef === undefined ? {} : { overrideRef }),
+      ...(target.secretKeyRef === undefined ? {} : { secretKeyRef: target.secretKeyRef }),
       preferredRefs: target.preferredRefs ?? [],
       allowDefaultRefs: (target.preferredRefs?.length ?? 0) === 0 && officialOrigin,
       // Stored pi-ai logins (API key or OAuth grant) belong to this route and
       // are only ever sent to official vendor origins, never custom gateways.
       // Like pi-ai itself, an explicit credential ref that is unset does not
       // silently fall back to another credential.
-      ...(target.mode !== 'account' && target.provider !== undefined && officialOrigin && !hasExplicitCredentialRef(target)
+      ...(!signed && target.mode !== 'account' && target.provider !== undefined && officialOrigin && !hasExplicitCredentialRef(target)
         ? { loginProvider: target.provider, loginLookup }
         : {}),
     }
@@ -302,8 +345,18 @@ export function createUsageState(ctx: PluginContextLike, deps: UsageStateDeps = 
   const store = new UsageStateStore({
     clock: {
       now,
-      after: (ms, fn) => ctx.timeout(fn, ms),
-      every: (ms, fn) => ctx.interval(fn, ms),
+      after: (ms, fn) => {
+        const timer = timerService()
+        if (timer !== undefined) return timer.timeout(fn, ms) as () => void
+        const handle = setTimeout(fn, ms)
+        return () => clearTimeout(handle)
+      },
+      every: (ms, fn) => {
+        const timer = timerService()
+        if (timer !== undefined) return timer.interval(fn, ms) as () => void
+        const handle = setInterval(fn, ms)
+        return () => clearInterval(handle)
+      },
     },
     policy: () => config.refresh,
     targets,
@@ -315,9 +368,15 @@ export function createUsageState(ctx: PluginContextLike, deps: UsageStateDeps = 
         if (source === undefined) return undefined
         const resolved = await resolveApiKey(source, target.mode, optionsFor(target), lookup)
         if (resolved === undefined) return undefined
-        if (target.baseUrl === undefined) return resolved
+        // A signed source needs both halves; one half cannot produce a signature,
+        // so report "not configured" instead of signing with an empty secret.
+        const needsSecret = (source.secretRefs?.(target.mode)?.length ?? 0) > 0
+        const secret = needsSecret ? await resolveSecret(source, target.mode, lookup, target.secretKeyRef) : undefined
+        if (needsSecret && secret === undefined) return undefined
+        const withSecret = secret === undefined ? resolved : { ...resolved, secret }
+        if (target.baseUrl === undefined || source.fixedBaseUrl === true) return withSecret
         return {
-          ...resolved,
+          ...withSecret,
           baseUrl: target.baseUrl,
           ...(target.baseUrlPinned === true ? { baseUrlPinned: true } : {}),
         }

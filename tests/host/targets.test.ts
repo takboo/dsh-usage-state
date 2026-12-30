@@ -13,10 +13,11 @@ function configWith(models: UsageStateConfig['models']): UsageStateConfig {
 test('the source registry exposes every v1 source by id', () => {
   assert.deepEqual(
     ALL_SOURCES.map(source => source.id).sort(),
-    ['deepseek', 'kimi', 'minimax', 'openai', 'opencode', 'routerhub', 'sub2api', 'zai'],
+    ['deepseek', 'kimi', 'minimax', 'openai', 'opencode', 'routerhub', 'sub2api', 'volcengine', 'zai'],
   )
   assert.equal(findSource('zai')?.displayName, 'z.ai / GLM')
   assert.equal(findSource('opencode')?.displayName, 'OpenCode Zen Go')
+  assert.equal(findSource('volcengine')?.displayName, 'Volcengine 火山引擎')
   assert.equal(findSource('nope'), undefined)
 })
 
@@ -57,6 +58,11 @@ test('suggestSourceId recognises the provider ids people actually configure', ()
   assert.equal(suggestSourceId('glm-routerhub'), 'routerhub')
   assert.equal(suggestSourceId('minimax-routerhub'), 'routerhub')
   assert.equal(suggestSourceId('deepseek-routerhub'), 'routerhub')
+  // Volcengine detection is exact-match only: model names behind relays stay relays.
+  assert.equal(suggestSourceId('volces'), 'volcengine')
+  assert.equal(suggestSourceId('Volcengine'), 'volcengine')
+  assert.equal(suggestSourceId('volces-relay'), undefined)
+  assert.equal(suggestSourceId('doubao'), undefined)
   assert.equal(suggestSourceId('my-relay'), undefined)
 })
 
@@ -69,6 +75,7 @@ test('suggestSourceId falls back to the endpoint host when the provider id says 
   assert.equal(suggestSourceId('my-relay', 'https://opencode.ai'), 'opencode')
   assert.equal(suggestSourceId('my-relay', 'https://routerhub.si/v1'), 'routerhub')
   assert.equal(suggestSourceId('my-relay', 'https://demo.sub2api.org'), 'sub2api')
+  assert.equal(suggestSourceId('my-relay', 'https://ark.cn-beijing.volces.com/api/v3'), 'volcengine')
   // Unknown OpenAI-compatible relays are not blindly polled as Sub2API.
   assert.equal(suggestSourceId('my-relay', 'https://gw.example.com'), undefined)
   assert.equal(suggestSourceId('my-relay', 'not a url'), undefined)

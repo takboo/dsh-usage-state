@@ -13,6 +13,8 @@ export interface CredentialLookup {
 export interface CredentialOptions {
   /** Explicit ref chosen in the plugin's settings; wins over every built-in candidate. */
   overrideRef?: string
+  /** Explicit Secret Key ref override for a signed AK/SK pair (pairs with `overrideRef`). */
+  secretKeyRef?: string
   /** Refs discovered from the provider's own configuration, e.g. its `apiKeyEnv`. */
   preferredRefs?: readonly string[]
   /** Only probe source defaults when the endpoint is a known source origin. */
@@ -28,6 +30,11 @@ export interface ResolvedApiKey {
   ref: string
   /** Where the value came from, as reported by the credential provider. */
   origin: string
+}
+
+export interface ResolvedSecret {
+  value: string
+  ref: string
 }
 
 import type { CredentialCandidate, CredentialDescription } from '../shared/rpc.ts'
@@ -55,7 +62,34 @@ export function orderedCredentialRefs(
     return ref === undefined ? [] : [ref]
   }
   const ordered: string[] = []
-  for (const candidate of [clean(options.overrideRef), ...(options.preferredRefs ?? []), ...(options.allowDefaultRefs === false ? [] : source.credentialRefs(mode))]) {
+  // A signed AK/SK pair declares its own two refs. A provider's inference key
+  // (for example VOLCES_API_KEY) is a bearer token for model calls, not either
+  // half of that pair, so it must never become the access-key candidate. The
+  // declared refs are also independent of the model API origin: Volcengine signs
+  // a fixed billing endpoint even when the provider profile points at Ark.
+  const signed = (source.secretRefs?.(mode)?.length ?? 0) > 0
+  for (const candidate of [
+    clean(options.overrideRef),
+    ...(signed ? [] : (options.preferredRefs ?? [])),
+    ...(!signed && options.allowDefaultRefs === false ? [] : source.credentialRefs(mode)),
+  ]) {
+    const ref = clean(candidate)
+    if (ref === undefined || ordered.includes(ref)) continue
+    ordered.push(ref)
+  }
+  return ordered
+}
+
+/** Ordered Secret Key refs for a signed pair: explicit override first, then the source's `secretRefs`. */
+export function orderedSecretRefs(
+  source: UsageSource,
+  mode: UsageMode,
+  overrideRef?: string,
+): string[] {
+  const base = source.secretRefs?.(mode)
+  if (base === undefined || base.length === 0) return []
+  const ordered: string[] = []
+  for (const candidate of [clean(overrideRef), ...base]) {
     const ref = clean(candidate)
     if (ref === undefined || ordered.includes(ref)) continue
     ordered.push(ref)
@@ -103,8 +137,30 @@ export async function resolveApiKey(
 }
 
 /**
+ * The second half of a signed credential pair (Volcengine AK/SK), resolved from
+ * `overrideRef` (when given) then the source's `secretRefs`. Returns undefined
+ * for bearer-only sources, and also when the pair is incomplete: a signature
+ * cannot be built from one half, so a missing secret must fail as "not configured".
+ */
+export async function resolveSecret(
+  source: UsageSource,
+  mode: UsageMode,
+  lookup: CredentialLookup,
+  overrideRef?: string,
+): Promise<ResolvedSecret | undefined> {
+  for (const ref of orderedSecretRefs(source, mode, overrideRef)) {
+    const resolved = await lookup.resolve(ref)
+    if (resolved === undefined || resolved.value.trim() === '') continue
+    return { value: resolved.value, ref }
+  }
+  return undefined
+}
+
+/**
  * Status of every candidate, for the settings page. Never returns a secret: only
- * whether a ref is configured and which layer provides it.
+ * whether a ref is configured and which layer provides it. `configured` is true
+ * only when every half this source+mode requires is ready (both AK and SK for a
+ * signed pair).
  */
 export async function describeCredentials(
   source: UsageSource,
@@ -149,11 +205,44 @@ export async function describeCredentials(
   }
   for (const ref of defaultRefs) await describeRef(ref)
 
+  const secretPart = await describeSecret(source, mode, lookup, options.secretKeyRef)
+  const secretMissing = secretPart.secretMissing === true
+
   return {
     candidates,
-    configured: resolvedRef !== undefined,
-    ref: resolvedRef,
-    source: resolvedSource,
-    writable: resolvedWritable,
+    configured: resolvedRef !== undefined && !secretMissing,
+    ...(resolvedRef === undefined ? {} : { ref: resolvedRef }),
+    ...(resolvedSource === undefined ? {} : { source: resolvedSource }),
+    ...(resolvedWritable === undefined ? {} : { writable: resolvedWritable }),
+    ...secretPart,
+  }
+}
+
+/**
+ * Secret half of a signed pair, reported alongside the access key so the settings
+ * page never calls a half-configured source ready. Bearer-only sources contribute
+ * nothing here.
+ */
+async function describeSecret(
+  source: UsageSource,
+  mode: UsageMode,
+  lookup: CredentialLookup,
+  overrideRef: string | undefined,
+): Promise<Pick<CredentialDescription, 'secretCandidates' | 'secretRef' | 'secretMissing'>> {
+  const refs = orderedSecretRefs(source, mode, overrideRef)
+  if (refs.length === 0) return {}
+  const secretCandidates: CredentialCandidate[] = []
+  let firstConfigured: CredentialCandidate | undefined
+  for (const ref of refs) {
+    const described = await lookup.describe(ref)
+    const candidate: CredentialCandidate = { ref, configured: described.configured, writable: described.writable }
+    if (described.source !== undefined) candidate.source = described.source
+    secretCandidates.push(candidate)
+    if (described.configured && firstConfigured === undefined) firstConfigured = candidate
+  }
+  return {
+    secretCandidates,
+    ...(firstConfigured === undefined ? {} : { secretRef: firstConfigured.ref }),
+    secretMissing: firstConfigured === undefined,
   }
 }

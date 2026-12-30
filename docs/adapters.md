@@ -1,10 +1,10 @@
 # 数据源适配器
 
-当前支持DeepSeek、z.ai、Kimi/Moonshot、MiniMax、RouterHub、OpenCode和Sub2API；OpenAI官方普通 API Key 仅说明余额查询限制，显式 `admin` 模式可查询组织级本月消费（不是余额）。用户排查见 [指南](https://github.com/takboo/dsh-usage-state/blob/main/docs/troubleshooting.md)，代码入口见 [架构](https://github.com/takboo/dsh-usage-state/blob/main/docs/architecture.md)，未验证项见 [待办](https://github.com/takboo/dsh-usage-state/blob/main/docs/backlog.md)。本文随npm分发。
+当前支持DeepSeek、z.ai、Kimi/Moonshot、MiniMax、RouterHub、OpenCode、Sub2API和火山引擎（Volcengine）；OpenAI官方普通 API Key 仅说明余额查询限制，显式 `admin` 模式可查询组织级本月消费（不是余额）。用户排查见 [指南](https://github.com/takboo/dsh-usage-state/blob/main/docs/troubleshooting.md)，代码入口见 [架构](https://github.com/takboo/dsh-usage-state/blob/main/docs/architecture.md)，未验证项见 [待办](https://github.com/takboo/dsh-usage-state/blob/main/docs/backlog.md)。本文随npm分发。
 
 ## HTTP来源契约
 
-[UsageSource](https://github.com/takboo/dsh-usage-state/blob/main/src/host/sources/types.ts) 定义id、modes、credentialRefs、defaultBaseUrl、request、可选fallbackRequests及parse。request纯构造url/headers，parse纯解析；网络由 [read.ts](https://github.com/takboo/dsh-usage-state/blob/main/src/host/read.ts) 执行，单请求默认15秒超时。
+[UsageSource](https://github.com/takboo/dsh-usage-state/blob/main/src/host/sources/types.ts) 定义id、modes、credentialRefs、可选secretRefs、defaultBaseUrl、可选fixedBaseUrl、request、可选fallbackRequests及parse。request纯构造url/headers，parse纯解析；网络由 [read.ts](https://github.com/takboo/dsh-usage-state/blob/main/src/host/read.ts) 执行，单请求默认15秒超时。签名型来源的 `request` 额外接收 `RequestInput.secret`（AK/SK 对的另一半），同样只用于构造请求、不做网络。
 
 HTTP401/403归auth；JSON语法错归parse，响应体超时/中断归network。仅未固定端点时按Adapter声明尝试镜像。无有效金额/窗口抛SourceError，不以伪造零覆盖成功值。金额必须根据官方字段主单位解析，百分比与计数按明确口径转换。
 
@@ -16,6 +16,7 @@ HTTP401/403归auth；JSON语法错归parse，响应体超时/中断归network。
 |---|---|---|
 | DeepSeek账号 | `deepseekAccount.getBalance(client)`；不构造HTTP、不读取API Key | `value`为充值钱包，`bonusWallets`为赠送钱包；同币种求和，保留toppedUp/granted，优先有余额/CNY |
 | DeepSeek API Key | GET `{base}/user/balance`，Bearer | 多币种balance_infos；优先有余额/CNY，保留赠送/充值拆分；非法total跳过，无有效行报parse |
+| 火山引擎（Volcengine） | 固定 GET `https://billing.volcengineapi.com/?Action=QueryBalanceAcct&Version=2022-01-01`，火山 V4 HMAC-SHA256 签名（AK 在 `Authorization` 的 `Credential` 中，SK 只参与 HMAC 派生、不进 URL）；`redirect: 'error'` | 只返回账户余额：`AvailableBalance` 优先、缺失回退 `CashBalance`；`CashBalance` 与总额不同时给 `toppedUp`；`Currency` 默认 `CNY`；`windows` 为空 |
 | z.ai Coding Plan | `/api/monitor/usage/quota/limit`，Key | 国内/国际端点与错误信封；保留5h/7d已用百分比，跳过无效窗口 |
 | Kimi Code | GET `https://api.kimi.com/coding/v1/usages`，Bearer，UA `KimiCLI/1.6`；`.com`/`.ai` 镜像 | usages比例池或旧usage/limits计数；支持5h/7d/月总/编程月；仅显示实际返回窗口 |
 | Moonshot | GET `{base}/v1/users/me/balance`，Bearer；`.cn`/`.ai` 镜像 | available_balance单位为元，不按数值大小推测分/元；`api.moonshot.cn` 为 CNY，`api.moonshot.ai` 为 USD（响应显式币种优先） |
@@ -28,6 +29,17 @@ HTTP401/403归auth；JSON语法错归parse，响应体超时/中断归network。
 自定义 OpenAI 兼容网关不再默认猜测为 Sub2API：路由名含 `sub2api`、命中已知 Sub2API 域名（`sub2api.org`、`pincc.ai`），或在供应商高级设置中显式选择 `Sub2API` 数据源时才会查询 `/v1/usage`。RouterHub 契约见 [官方文档](https://routerhub.si/docs#reseller-balance)，解析与测试见 [routerhub.ts](https://github.com/takboo/dsh-usage-state/blob/main/src/host/sources/routerhub.ts) 和 [routerhub.test.ts](https://github.com/takboo/dsh-usage-state/blob/main/tests/sources/routerhub.test.ts)。
 
 厂商语义优先依 [DeepSeek官方余额接口](https://api-docs.deepseek.com/api/get-user-balance) 与 [Moonshot官方余额定义](https://platform.kimi.com/docs/api/balance.md)。Kimi契约与兼容样本见 [实现](https://github.com/takboo/dsh-usage-state/blob/main/src/host/sources/kimi.ts) 和 [源测试](https://github.com/takboo/dsh-usage-state/blob/main/tests/sources/kimi.test.ts)。社区接口与历史逆向证据在 [归档](https://github.com/takboo/dsh-usage-state/blob/main/docs/archive/README.md)，使用前重新核验。
+
+## 签名型来源（AK/SK HMAC）
+
+火山引擎是唯一的签名型来源：账单 OpenAPI 用 Access Key / Secret Key 对请求做火山 V4 HMAC-SHA256 签名，而不是 Bearer Token。Ark 推理使用的 `VOLCES_API_KEY` 只有模型调用权限，读不了账户余额，因此它永远不会进入 AK/SK 候选。
+
+- **凭据引用规则**：AK 来自 `credentialRefs`（默认 `VOLC_ACCESS_KEY`）加可选 `apiKeyRef` 覆盖；SK 来自 `secretRefs`（默认 `VOLC_SECRET_KEY`）加可选 `secretKeyRef` 覆盖。探测顺序都是显式 ref 在前、默认 ref 在后；两侧都要求非空值，缺任一半即视为"未配置"，不发起 HTTP 请求，也绝不拼出空 SK 的签名。签名源还豁免供应商推理 Key 的自动发现与路由登录记录——那些属于模型调用，不属于账单账号；这一豁免不受 `allowDefaultRefs === false` 影响（固定官方来源与模型 API 端点无关）。
+- **签名结构**：SignedHeaders 固定 `host;x-content-sha256;x-date`（GET 无 body，不含 `content-type`），查询参数按 key 排序并做 RFC 3986 编码（空格为 `%20`，UTF-8 逐字节大写 `%XX`），签名用的规范串与线上 URL 完全一致；Region `cn-north-1`、Service `billing`。已知签名向量固定在 [volcengine.test.ts](https://github.com/takboo/dsh-usage-state/blob/main/tests/sources/volcengine.test.ts)。
+- **错误信封**：账单接口的业务错误也包在 HTTP 200 里。只有 `ResponseMetadata.Error.Code` 为非空字符串才算失败；错误详情只带通过 `^[A-Za-z0-9._-]{1,64}$` 白名单校验的 `Code` 本身（不匹配则折叠为 `Error`），**不回显服务端 `Message`**——它可能引用请求字段，属于不可信文本。
+- **`fixedBaseUrl` 为何不可覆盖**：签名绑定官方账单 host `billing.volcengineapi.com`，模型端点（如 `ark.cn-beijing.volces.com`）上的凭据签不出账单请求。该来源因此忽略一切端点覆盖：轮询目标不携带 `baseUrl`，缓存身份使用固定官方端点，设置页以固定端点提示替代端点输入框。
+
+`RequestInput.secret` 即宿主解析出的 SK 明文，只在 Host 内存中参与签名，不进入 RPC、配置或错误详情；失败快照的错误文案在替换 AK 与 SK 之后才下发。
 
 ## DSH 0.3 pi-ai 路由目录与托管登录
 

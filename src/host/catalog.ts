@@ -8,11 +8,14 @@ export function toSourceCatalog(sources: readonly UsageSource[] = ALL_SOURCES): 
   const catalog: SourceCatalog = sources.map(source => {
     const defaultBaseUrl: Partial<Record<UsageMode, string>> = {}
     const credentialRefs: Partial<Record<UsageMode, string[]>> = {}
+    const secretCredentialRefs: Partial<Record<UsageMode, string[]>> = {}
 
     for (const mode of source.modes) {
       const base = source.defaultBaseUrl(mode)
       if (base !== undefined) defaultBaseUrl[mode] = base
       credentialRefs[mode] = [...source.credentialRefs(mode)]
+      const secretRefs = source.secretRefs?.(mode)
+      if (secretRefs !== undefined && secretRefs.length > 0) secretCredentialRefs[mode] = [...secretRefs]
     }
 
     const entry: SourceCatalogEntry = {
@@ -23,6 +26,8 @@ export function toSourceCatalog(sources: readonly UsageSource[] = ALL_SOURCES): 
       defaultBaseUrl,
       credentialRefs,
     }
+    if (source.fixedBaseUrl === true) entry.fixedBaseUrl = true
+    if (Object.keys(secretCredentialRefs).length > 0) entry.secretCredentialRefs = secretCredentialRefs
     if (source.id === 'openai') entry.unavailable = { reason: 'openai-public-api', billingUrl: OPENAI_BILLING_URL }
     return entry
   })

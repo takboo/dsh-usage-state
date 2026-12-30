@@ -18,6 +18,10 @@ export interface SourceCatalogEntry {
   requiresBaseUrl: boolean
   defaultBaseUrl: Partial<Record<UsageMode, string>>
   credentialRefs: Partial<Record<UsageMode, string[]>>
+  /** True when the source always calls its fixed official endpoint and ignores endpoint overrides. */
+  fixedBaseUrl?: boolean
+  /** Second half of a signed credential pair, keyed by mode. */
+  secretCredentialRefs?: Partial<Record<UsageMode, string[]>>
   /** Normal-key/auto limitation; an explicit Admin mode may still be served. */
   unavailable?: { reason: 'openai-public-api'; billingUrl: typeof OPENAI_BILLING_URL }
 }

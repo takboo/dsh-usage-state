@@ -131,6 +131,10 @@ function CredentialPanel(props: {
   refs: readonly string[]
   refOverride?: string
   admin?: boolean
+  /** Second half of a signed AK/SK pair; uses `secretCandidates` from the report. */
+  secret?: boolean
+  /** First half of a signed pair, labelled Access Key ID rather than API key. */
+  accessKey?: boolean
   description: CredentialDescription | undefined
   credentials: CredentialsRemoteLike | undefined
   routeChanged: boolean
@@ -141,17 +145,19 @@ function CredentialPanel(props: {
   const [note, setNote] = useState<string | undefined>(undefined)
   const [pending, setPending] = useState(false)
   const busy = useRef(false)
-  const candidates = props.description?.candidates ?? []
-  const configuredRef = props.refOverride ?? props.description?.ref ?? candidates.find(candidate => candidate.configured)?.ref ?? props.refs[0]
+  const candidates = props.secret === true ? (props.description?.secretCandidates ?? []) : (props.description?.candidates ?? [])
+  const configuredRef = props.secret === true
+    ? props.refOverride ?? props.description?.secretRef ?? candidates.find(candidate => candidate.configured)?.ref ?? props.refs[0]
+    : props.refOverride ?? props.description?.ref ?? candidates.find(candidate => candidate.configured)?.ref ?? props.refs[0]
   const draft = draftForRef.ref === configuredRef ? draftForRef.value : ''
   const candidate = candidates.find(value => value.ref === configuredRef)
-  const sameDescription = props.description?.ref === configuredRef
+  const sameDescription = props.secret === true ? props.description?.secretRef === configuredRef : props.description?.ref === configuredRef
   const permission = candidate?.writable ?? (sameDescription ? props.description?.writable : undefined)
   // Only user-typed overrides are validated as POSIX refs; a host-owned login
   // record (`llm-pi-ai/<route>`) is legitimately read-only, not a malformed ref.
   const invalidRef = props.refOverride !== undefined && invalidCredentialRef(props.refOverride)
   const writable = permission === true && !invalidRef
-  const configured = candidate?.configured ?? (sameDescription && props.description?.configured === true)
+  const configured = candidate?.configured ?? (sameDescription && (props.secret === true ? props.description?.secretMissing === false : props.description?.configured === true))
 
   const save = async () => {
     if (busy.current || props.routeChanged || !writable || props.credentials === undefined || configuredRef === undefined || draft.trim() === '') return
@@ -199,7 +205,7 @@ function CredentialPanel(props: {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
       <div style={ROW}>
-        <span style={MUTED}>{t(props.admin ? 'adminCredential' : 'credential')}</span>
+        <span style={MUTED}>{t(props.secret === true ? 'secretCredential' : props.accessKey === true ? 'accessKeyCredential' : props.admin === true ? 'adminCredential' : 'credential')}</span>
         {(candidates.length === 0
           ? props.refs.map((ref): CredentialCandidate => ({ ref, configured: false }))
           : candidates
@@ -222,7 +228,7 @@ function CredentialPanel(props: {
           value={draft}
           disabled={pending || props.routeChanged || !writable || props.credentials === undefined}
           placeholder={t('credentialPlaceholder')}
-          aria-label={t(props.admin ? 'adminCredential' : 'credential')}
+          aria-label={t(props.secret === true ? 'secretCredential' : props.accessKey === true ? 'accessKeyCredential' : props.admin === true ? 'adminCredential' : 'credential')}
           onChange={event => { if (!pending && !props.routeChanged && writable) setDraft({ ref: configuredRef, value: (event.target as HTMLInputElement).value }) }}
           style={{ maxWidth: '280px' }}
         />
@@ -238,7 +244,7 @@ function CredentialPanel(props: {
           {t('credentialClear')}
         </Button>
       </div>
-      <span style={MUTED}>{props.routeChanged ? t('credentialSaveConfigFirst') : t(props.admin ? 'adminCredentialHint' : 'credentialHint')}</span>
+      <span style={MUTED}>{props.routeChanged ? t('credentialSaveConfigFirst') : t(props.secret === true ? 'secretCredentialHint' : props.admin === true ? 'adminCredentialHint' : 'credentialHint')}</span>
       {note === undefined ? null : <span role="status" style={MUTED}>{note}</span>}
     </div>
   )
@@ -288,6 +294,7 @@ function ProviderCard(props: {
   // fall back to the source's first mode rather than showing nothing.
   const refMode = row.resolution.mode ?? resolvedSource?.modes[0]
   const refs: string[] = refMode === undefined ? [] : [...(resolvedSource?.credentialRefs[refMode] ?? [])]
+  const secretRefs: string[] = refMode === undefined ? [] : [...(resolvedSource?.secretCredentialRefs?.[refMode] ?? [])]
 
   const accountMode = row.resolution.mode === 'account'
   const adminMode = row.selected === 'admin'
@@ -405,31 +412,33 @@ function ProviderCard(props: {
               />
             )}
           </>) : accountMode ? <span style={MUTED}>{t('accountHint')}</span> : (<>
-            <div style={ROW}>
-              <span style={MUTED}>{t('baseUrl')}</span>
-              <DraftInput
-                resetKey={props.resetKey}
-                disabled={props.disabled}
-                value={entry?.baseUrl ?? ''}
-                label={t('baseUrl')}
-                placeholder={
-                  row.resolution.baseUrl ?? (row.resolution.mode === null
-                    ? t('baseUrlPlaceholder')
-                    : (resolvedSource?.defaultBaseUrl[row.resolution.mode] ?? t('baseUrlPlaceholder')))
-                }
-                width="320px"
-                onCommit={value => {
-                  if (value === '') props.onClearField(['providers', row.provider, 'baseUrl'])
-                  else props.onField(['providers', row.provider, 'baseUrl'], value)
-                }}
-              />
-              {row.resolution.baseUrl !== undefined && row.resolution.baseUrlPinned !== true ? (
-                <span style={MUTED}>{t('baseUrlInherited', { baseUrl: row.resolution.baseUrl })}</span>
-              ) : null}
-              {resolvedSource?.requiresBaseUrl === true && row.resolution.baseUrl === undefined ? (
-                <Tag tone="warning">{t('baseUrlRequired')}</Tag>
-              ) : null}
-            </div>
+            {resolvedSource?.fixedBaseUrl === true ? <span style={MUTED}>{t('fixedEndpointHint')}</span> : (
+              <div style={ROW}>
+                <span style={MUTED}>{t('baseUrl')}</span>
+                <DraftInput
+                  resetKey={props.resetKey}
+                  disabled={props.disabled}
+                  value={entry?.baseUrl ?? ''}
+                  label={t('baseUrl')}
+                  placeholder={
+                    row.resolution.baseUrl ?? (row.resolution.mode === null
+                      ? t('baseUrlPlaceholder')
+                      : (resolvedSource?.defaultBaseUrl[row.resolution.mode] ?? t('baseUrlPlaceholder')))
+                  }
+                  width="320px"
+                  onCommit={value => {
+                    if (value === '') props.onClearField(['providers', row.provider, 'baseUrl'])
+                    else props.onField(['providers', row.provider, 'baseUrl'], value)
+                  }}
+                />
+                {row.resolution.baseUrl !== undefined && row.resolution.baseUrlPinned !== true ? (
+                  <span style={MUTED}>{t('baseUrlInherited', { baseUrl: row.resolution.baseUrl })}</span>
+                ) : null}
+                {resolvedSource?.requiresBaseUrl === true && row.resolution.baseUrl === undefined ? (
+                  <Tag tone="warning">{t('baseUrlRequired')}</Tag>
+                ) : null}
+              </div>
+            )}
 
             {resolvedSource?.unavailable !== undefined ? null : (<>
               <div style={ROW}>
@@ -451,6 +460,7 @@ function ProviderCard(props: {
 
               <CredentialPanel
                 t={t}
+                accessKey={secretRefs.length > 0}
                 refs={refs}
                 refOverride={row.resolution.apiKeyRef}
                 description={props.description}
@@ -458,6 +468,38 @@ function ProviderCard(props: {
                 routeChanged={props.credentialRouteChanged}
                 onChanged={props.onCredentialChanged}
               />
+
+              {secretRefs.length === 0 ? null : (
+                <>
+                  <div style={ROW}>
+                    <span style={MUTED}>{t('secretKeyRef')}</span>
+                    <DraftInput
+                      resetKey={props.resetKey}
+                      disabled={props.disabled}
+                      value={entry?.secretKeyRef ?? ''}
+                      invalid={invalidCredentialRef(row.resolution.secretKeyRef)}
+                      label={t('secretKeyRef')}
+                      width="220px"
+                      onCommit={value => {
+                        if (value === '') props.onClearField(['providers', row.provider, 'secretKeyRef'])
+                        else props.onField(['providers', row.provider, 'secretKeyRef'], value)
+                      }}
+                    />
+                    <span style={MUTED}>{t('secretKeyRefHint')}</span>
+                  </div>
+                  {props.description?.secretMissing === true ? <div style={ROW}><Tag tone="warning">{t('secretKeyMissing')}</Tag></div> : null}
+                  <CredentialPanel
+                    t={t}
+                    secret
+                    refs={secretRefs}
+                    refOverride={row.resolution.secretKeyRef}
+                    description={props.description}
+                    credentials={props.credentials}
+                    routeChanged={props.credentialRouteChanged}
+                    onChanged={props.onCredentialChanged}
+                  />
+                </>
+              )}
             </>)}
           </>)}
         </div>
@@ -492,16 +534,15 @@ export function SettingsSection(props: SettingsSectionProps) {
   const routing = (config: UsageStateConfig, provider: string) => {
     const entry = config.providers[provider]
     const target = resolveProvider({ provider, config, catalog: state.catalog, endpointHint: state.endpointHints?.[provider] })
-    return JSON.stringify([entry?.mode ?? 'auto', entry?.sourceId, entry?.baseUrl, entry?.apiKeyRef, entry?.adminKeyRef,
-      target.sourceId, target.mode, target.baseUrl, target.apiKeyRef])
+    return JSON.stringify([entry?.mode ?? 'auto', entry?.sourceId, entry?.baseUrl, entry?.apiKeyRef, entry?.secretKeyRef, entry?.adminKeyRef,
+      target.sourceId, target.mode, target.baseUrl, target.apiKeyRef, target.secretKeyRef])
   }
   const rows = buildProviderRows({
     models: state.models, config, catalog: state.catalog, registry: state.modelRegistry, endpointHints: state.endpointHints,
   })
 
-  const invalidRefs = rows.some(row => invalidCredentialRef(
-    row.selected === 'admin' ? config.providers[row.provider]?.adminKeyRef : row.resolution.apiKeyRef,
-  ))
+  const invalidRefs = rows.some(row => invalidCredentialRef(row.selected === 'admin' ? config.providers[row.provider]?.adminKeyRef : row.resolution.apiKeyRef)
+    || invalidCredentialRef(config.providers[row.provider]?.secretKeyRef))
 
   const write = (path: string[], value: unknown) => draft.stage([{ op: 'set', path, value }])
   const clear = (path: string[]) => draft.stage([{ op: 'unset', path }])

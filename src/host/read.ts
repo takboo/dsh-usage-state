@@ -31,6 +31,8 @@ export interface ReadInput {
   source: UsageSource
   mode: UsageMode
   apiKey: string
+  /** Second half of a signed credential pair; absent for bearer-token sources. */
+  secret?: string
   baseUrl?: string
   /** True when the endpoint is the user's explicit choice, so no mirror is tried. */
   pinnedBaseUrl?: boolean
@@ -63,6 +65,7 @@ export async function readUsage(input: ReadInput, deps: ReaderDeps): Promise<Usa
   const requestInput = {
     mode: input.mode,
     apiKey: input.apiKey,
+    ...(input.secret === undefined ? {} : { secret: input.secret }),
     now: deps.now?.() ?? Date.now(),
     ...(input.baseUrl === undefined ? {} : { baseUrl: input.baseUrl }),
     ...(input.pinnedBaseUrl === true ? { pinnedBaseUrl: true } : {}),
@@ -175,6 +178,7 @@ export function createTargetReader(deps: ReaderDeps) {
         source,
         mode: target.mode,
         apiKey: credentials.apiKey,
+        ...(credentials.secret === undefined ? {} : { secret: credentials.secret.value }),
         ...(credentials.baseUrl === undefined ? {} : { baseUrl: credentials.baseUrl }),
         ...(credentials.baseUrlPinned === true ? { pinnedBaseUrl: true } : {}),
       },
