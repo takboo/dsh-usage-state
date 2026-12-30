@@ -506,7 +506,10 @@ test('provider error details cannot echo the resolved key across RPC', async () 
 
 test('the plugin declares its cordis identity', () => {
   assert.equal(name, 'usage-state')
-  assert.ok(inject.includes('timer'), 'the refresh timers come from the cordis timer plugin')
+  // The timer service (`timer` → `std:timer` in DSH 0.4) is resolved at runtime:
+  // a static declaration could only ever match one host generation.
+  assert.equal(inject.includes('timer'), false)
+  assert.equal(inject.includes('std:timer'), false)
 })
 
 test('applying the plugin provides the service under the name the gateway resolves', () => {
@@ -536,7 +539,7 @@ test('getState reads the configured model and returns its balance', async () => 
 
   assert.deepEqual(urls, ['https://api.deepseek.com/user/balance'])
   assert.deepEqual(state.snapshots['deepseek:api']?.balances, [{ amount: 66.28, currency: 'CNY' }])
-  assert.equal(state.sources.length, 8)
+  assert.equal(state.sources.length, 9)
   assert.equal(state.sources.find(source => source.id === 'openai')?.unavailable?.reason, 'openai-public-api')
 })
 

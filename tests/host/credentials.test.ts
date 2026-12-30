@@ -5,10 +5,12 @@ import {
   describeCredentials,
   orderedCredentialRefs,
   resolveApiKey,
+  resolveSecret,
   type CredentialLookup,
 } from '../../src/host/credentials.ts'
 import { deepseek } from '../../src/host/sources/deepseek.ts'
 import { kimi } from '../../src/host/sources/kimi.ts'
+import { volcengine } from '../../src/host/sources/volcengine.ts'
 
 function lookupFrom(entries: Record<string, string | { value: string; source: string }>): CredentialLookup {
   return {
@@ -125,4 +127,77 @@ test('an environment-supplied credential is reported as not writable', async () 
 
   assert.equal(described.writable, false)
   assert.deepEqual(described.candidates, [{ ref: 'DEEPSEEK_API_KEY', configured: true, source: 'env', writable: false }])
+})
+
+test('a signed AK/SK source ignores the provider inference key and uses its Access Key ref', async () => {
+  const lookup = lookupFrom({
+    VOLCES_API_KEY: 'ark-inference-key',
+    VOLC_ACCESS_KEY: 'AKLT-example',
+    VOLC_SECRET_KEY: 'secret',
+  })
+
+  const options = { preferredRefs: ['VOLCES_API_KEY'], allowDefaultRefs: false }
+  const refs = orderedCredentialRefs(volcengine, 'api', options)
+  const resolved = await resolveApiKey(volcengine, 'api', options, lookup)
+
+  assert.deepEqual(refs, ['VOLC_ACCESS_KEY'])
+  assert.equal(resolved?.apiKey, 'AKLT-example')
+  assert.equal(resolved?.ref, 'VOLC_ACCESS_KEY')
+})
+
+test('resolveSecret skips blank values, returns raw values and honors overrideRef', async () => {
+  const lookup = lookupFrom({
+    VOLC_SECRET_KEY: '  default-sk  ',
+    CUSTOM_SK: '  override-sk \n',
+  })
+
+  // Raw values on purpose: trimming is volcengine.request()'s job, not the resolver's.
+  const def = await resolveSecret(volcengine, 'api', lookup)
+  assert.deepEqual(def, { value: '  default-sk  ', ref: 'VOLC_SECRET_KEY' })
+
+  const over = await resolveSecret(volcengine, 'api', lookup, 'CUSTOM_SK')
+  assert.deepEqual(over, { value: '  override-sk \n', ref: 'CUSTOM_SK' })
+
+  // An override ref that resolves to nothing falls through to the next declared secretRef.
+  const partialLookup = lookupFrom({ VOLC_SECRET_KEY: 'default-sk' })
+  const fallbackSecret = await resolveSecret(volcengine, 'api', partialLookup, 'MISSING_SK')
+  assert.deepEqual(fallbackSecret, { value: 'default-sk', ref: 'VOLC_SECRET_KEY' })
+
+  // Whitespace-only values count as unconfigured.
+  assert.equal(await resolveSecret(volcengine, 'api', lookupFrom({ VOLC_SECRET_KEY: '   ' }), undefined), undefined)
+  assert.equal(await resolveSecret(deepseek, 'api', lookup, 'CUSTOM_SK'), undefined)
+})
+
+test('describeCredentials requires both AK and SK for configured=true on signed pairs and reports secret status', async () => {
+  const onlyAk = await describeCredentials(volcengine, 'api', {}, lookupFrom({ VOLC_ACCESS_KEY: 'ak-value' }))
+  assert.equal(onlyAk.configured, false)
+  assert.equal(onlyAk.secretMissing, true)
+  assert.equal(onlyAk.secretRef, undefined)
+  assert.deepEqual(onlyAk.secretCandidates?.map(c => [c.ref, c.configured]), [['VOLC_SECRET_KEY', false]])
+
+  const both = await describeCredentials(
+    volcengine,
+    'api',
+    {},
+    lookupFrom({ VOLC_ACCESS_KEY: 'ak-value', VOLC_SECRET_KEY: 'sk-value' }),
+  )
+  assert.equal(both.configured, true)
+  assert.equal(both.secretMissing, false)
+  assert.equal(both.secretRef, 'VOLC_SECRET_KEY')
+  assert.equal(JSON.stringify(both).includes('sk-value'), false)
+
+  const customPair = await describeCredentials(
+    volcengine,
+    'api',
+    { overrideRef: 'MY_AK', secretKeyRef: 'MY_SK' },
+    lookupFrom({ MY_AK: 'ak1', MY_SK: 'sk2' }),
+  )
+  assert.equal(customPair.configured, true)
+  assert.equal(customPair.ref, 'MY_AK')
+  assert.equal(customPair.secretRef, 'MY_SK')
+  assert.deepEqual(customPair.secretCandidates?.map(c => c.ref), ['MY_SK', 'VOLC_SECRET_KEY'])
+
+  // No undefined-valued own keys, so schema.parse / JSON round-trips keep deep equality.
+  const onlyAkRound = JSON.parse(JSON.stringify(onlyAk)) as typeof onlyAk
+  assert.deepEqual(onlyAkRound, onlyAk)
 })

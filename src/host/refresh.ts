@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 
+import type { ResolvedSecret } from './credentials.ts'
 import type { SnapshotError, UsageReading, UsageSnapshot } from '../shared/types.ts'
 import type { UsageSource } from './sources/types.ts'
 import { SourceError } from './sources/types.ts'
@@ -25,6 +26,11 @@ export interface ResolvedTargetCredential {
   apiKey: string
   /** Host-only account identity digest; never sent over RPC. */
   identity?: string
+  /**
+   * The second half of a signed credential pair (Volcengine AK/SK). Absent for
+   * bearer-token providers; redacted alongside `apiKey` out of error details.
+   */
+  secret?: ResolvedSecret
   ref: string
   origin: string
   /** Endpoint override (plugin setting, or the endpoint the provider declares). */
@@ -47,10 +53,14 @@ export interface UsageStateStoreDeps {
   read(target: UsageTarget, credentials: ResolvedTargetCredential, source: UsageSource, signal: AbortSignal): Promise<UsageReading>
 }
 
-function toSnapshotError(error: unknown, secret?: string): SnapshotError {
+function toSnapshotError(error: unknown, secrets?: readonly (string | undefined)[]): SnapshotError {
   const kind = error instanceof SourceError ? error.kind : 'unknown'
   if (!(error instanceof Error)) return { kind }
-  const message = secret === undefined || secret === '' ? error.message : error.message.replaceAll(secret, '[redacted]')
+  let message = error.message
+  for (const secret of secrets ?? []) {
+    if (secret === undefined || secret === '') continue
+    message = message.replaceAll(secret, '[redacted]')
+  }
   return message === '' ? { kind } : { kind, detail: message }
 }
 
@@ -185,9 +195,13 @@ export class UsageStateStore {
     if (signature !== targetSignature(current, this.deps.clock.now())) return this.refresh(key, options)
     const identity = createHash('sha256').update(JSON.stringify([
       target.sourceId, target.mode,
-      credential?.baseUrl ?? target.baseUrl ?? source.defaultBaseUrl(target.mode),
-      credential?.baseUrlPinned === true || target.baseUrlPinned === true,
-      credential?.ref ?? target.apiKeyRef, credential?.apiKey, credential?.identity,
+      // A fixed-origin signing source always calls its official endpoint, so the
+      // model route's endpoint must not leak into the cache identity either.
+      source.fixedBaseUrl === true
+        ? source.defaultBaseUrl(target.mode)
+        : credential?.baseUrl ?? target.baseUrl ?? source.defaultBaseUrl(target.mode),
+      source.fixedBaseUrl !== true && (credential?.baseUrlPinned === true || target.baseUrlPinned === true),
+      credential?.ref ?? target.apiKeyRef, credential?.apiKey, credential?.secret?.ref, credential?.secret?.value, credential?.identity,
     ])).digest('hex')
     if ((this.generations.get(key) ?? 0) !== generationAtLookup &&
       this.identities.get(key) !== identity) {
@@ -259,7 +273,7 @@ export class UsageStateStore {
       if (lifetimeSignal.aborted) return this.stoppedSnapshot(target.key)
       this.currentTargets()
       if (this.generations.get(target.key) !== generation) return this.refresh(target.key)
-      return this.fail(target, toSnapshotError(error, credential.apiKey), previous)
+      return this.fail(target, toSnapshotError(error, [credential.apiKey, credential.secret?.value]), previous)
     }
   }
 

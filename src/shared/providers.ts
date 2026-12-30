@@ -40,6 +40,8 @@ export interface ProviderResolution {
   /** True when the endpoint came from this plugin's own settings (an explicit choice). */
   baseUrlPinned?: boolean
   apiKeyRef?: string
+  /** Secret Key ref override for signed AK/SK sources. */
+  secretKeyRef?: string
   /** Snapshot key the browser looks up; present only when sourceId and mode are set. */
   key?: string
 }
@@ -98,11 +100,13 @@ export function resolveProvider(input: ResolveProviderInput): ProviderResolution
   const explicitBaseUrl = entry?.baseUrl ?? defaults?.baseUrl
   const baseUrl = explicitBaseUrl ?? declared
   const apiKeyRef = entry?.apiKeyRef ?? defaults?.apiKeyRef
-  const base: Pick<ProviderResolution, 'provider' | 'baseUrl' | 'baseUrlPinned' | 'apiKeyRef'> = {
+  const secretKeyRef = entry?.secretKeyRef ?? defaults?.secretKeyRef
+  const base: Pick<ProviderResolution, 'provider' | 'baseUrl' | 'baseUrlPinned' | 'apiKeyRef' | 'secretKeyRef'> = {
     provider: input.provider,
     ...(baseUrl === undefined ? {} : { baseUrl }),
     ...(explicitBaseUrl === undefined ? {} : { baseUrlPinned: true }),
     ...(apiKeyRef === undefined ? {} : { apiKeyRef }),
+    ...(secretKeyRef === undefined ? {} : { secretKeyRef }),
   }
 
   if (entry?.mode === 'hidden') {

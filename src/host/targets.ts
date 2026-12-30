@@ -19,6 +19,8 @@ export interface UsageTarget {
   baseUrlPinned?: boolean
   /** Credential ref selected for the provider that owns this target. */
   apiKeyRef?: string
+  /** Secret Key ref override for signed AK/SK sources. */
+  secretKeyRef?: string
   /** Provider-declared refs captured with this target; values remain host-only. */
   preferredRefs?: readonly string[]
 }
@@ -57,7 +59,11 @@ export function resolveTargets(
   const targets: UsageTarget[] = []
   const seen = new Set<string>()
 
-  const push = (sourceId: string, mode: UsageMode, endpoint?: { provider?: string; baseUrl?: string; pinned?: boolean; apiKeyRef?: string }): void => {
+  const push = (
+    sourceId: string,
+    mode: UsageMode,
+    endpoint?: { provider?: string; baseUrl?: string; pinned?: boolean; apiKeyRef?: string; secretKeyRef?: string },
+  ): void => {
     const source = sources.find(candidate => candidate.id === sourceId)
     if (source === undefined || !source.modes.includes(mode)) return
     const key = targetKey(sourceId, mode)
@@ -65,14 +71,17 @@ export function resolveTargets(
     // second provider of the same source cannot silently change the endpoint.
     if (seen.has(key)) return
     seen.add(key)
+    // Fixed-origin signing sources always call their official host; carrying a
+    // provider's model endpoint here would only dirty target/cache signatures.
     targets.push({
       key,
       sourceId,
       provider: endpoint?.provider,
       mode,
-      ...(endpoint?.baseUrl === undefined ? {} : { baseUrl: endpoint.baseUrl }),
-      ...(endpoint?.pinned === true ? { baseUrlPinned: true } : {}),
+      ...(source.fixedBaseUrl === true || endpoint?.baseUrl === undefined ? {} : { baseUrl: endpoint.baseUrl }),
+      ...(source.fixedBaseUrl !== true && endpoint?.pinned === true ? { baseUrlPinned: true } : {}),
       ...(endpoint?.apiKeyRef === undefined ? {} : { apiKeyRef: endpoint.apiKeyRef }),
+      ...(endpoint?.secretKeyRef === undefined ? {} : { secretKeyRef: endpoint.secretKeyRef }),
     })
   }
 
@@ -106,6 +115,7 @@ export function resolveTargets(
         ...(resolution.baseUrl === undefined ? {} : { baseUrl: resolution.baseUrl }),
         ...(resolution.baseUrlPinned === true ? { pinned: true } : {}),
         ...(resolution.apiKeyRef === undefined ? {} : { apiKeyRef: resolution.apiKeyRef }),
+        ...(resolution.secretKeyRef === undefined ? {} : { secretKeyRef: resolution.secretKeyRef }),
       })
     }
   }

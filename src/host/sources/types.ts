@@ -27,6 +27,12 @@ export interface UsageRequest {
 export interface RequestInput {
   mode: UsageMode
   apiKey: string
+  /**
+   * Second credential of a pair, for providers that sign requests instead of
+   * sending a bearer token (Volcengine signs with an AK/SK pair). Resolved from
+   * `secretRefs`; absent for every bearer-token provider.
+   */
+  secret?: string
   /** Endpoint override: the plugin's own setting, or the provider's declared host. */
   baseUrl?: string
   /** True when the endpoint is the user's explicit choice, not a suggestion. */
@@ -54,8 +60,16 @@ export interface UsageSource {
    * for its pay-as-you-go API and its coding plan.
    */
   credentialRefs(mode: UsageMode): readonly string[]
+  /**
+   * Refs probed in order for the second half of a credential pair, when the
+   * source authenticates by signing rather than by sending a bearer token.
+   * A source that declares none is bearer-only.
+   */
+  secretRefs?(mode: UsageMode): readonly string[]
   /** Endpoint used for a mode when the user configures no override. */
   defaultBaseUrl(mode: UsageMode): string | undefined
+  /** True when the adapter signs a fixed official endpoint and ignores `baseUrl`; endpoint edits must not affect targets or cache identity. */
+  fixedBaseUrl?: boolean
   /** True when the endpoint must be supplied by the user (self-hosted services). */
   requiresBaseUrl?: boolean
   /** False for keyless sources; defaults to true. */

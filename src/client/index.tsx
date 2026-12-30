@@ -12,11 +12,13 @@ import { STATUS_LINE_SLOTS } from './slots.ts'
 import { UsageStateClientStore } from './store.ts'
 import type { ClientContextLike, CredentialsRemoteLike, ModelCatalogLike, PluginConfigViewProps, RemoteServiceLike, SettingsScopeLike } from './context.ts'
 
-// `configForms` is the 0.2 settings transport (0.1's `settingsScope` no longer
-// exists); `remote.session` carries the model catalog and `remote.credentials` the
-// key store. All are platform-provided service names that must be declared here or
-// they are undefined at call time.
-export const inject = ['slots', 'locale', 'configForms', 'remote', 'remote.session', 'remote.credentials']
+// `configForms` is the settings transport; the model catalog and the key store
+// moved between remote namespaces across host generations (0.2: `remote.session`
+// / `remote.credentials`, 0.2.3+: `remote.models` / `remote.credentials`,
+// 0.4: `remote:models` / `remote:credentials`), so they are resolved at runtime
+// with the inject-free `ctx.get` instead of a static declaration that could only
+// match one host generation.
+export const inject = ['slots', 'locale', 'configForms', 'remote']
 
 const USAGE_STATE_NS = 'usage-state'
 const POLL_INTERVAL_MS = 30_000
@@ -32,7 +34,9 @@ export function apply(ctx: ClientContextLike): void {
 
   // `remote.usageState` is contributed by this plugin, so it can never be declared
   // in `inject` (it appears only after $mount); `ctx.get` is the inject-free read.
-  const usageStateRemote = () => remoteService<RemoteServiceLike>(ctx, 'remote.usageState')
+  const usageStateRemote = () =>
+    remoteService<RemoteServiceLike>(ctx, 'remote:usageState') ??
+    remoteService<RemoteServiceLike>(ctx, 'remote.usageState')
 
   const store = new UsageStateClientStore({
     getState: async force => {
@@ -46,9 +50,11 @@ export function apply(ctx: ClientContextLike): void {
       return service.describeCredentials()
     },
     modelCatalog: async () => {
-      // DSH 0.2.3-alpha.3 moved the catalog to `remote.models.catalog()`. Read it
-      // without a hard `inject` so profiles on either host generation still start.
-      const models = remoteService<{ catalog(): Promise<RemoteResult<ModelCatalogLike>> }>(ctx, 'remote.models')
+      // 0.4 renamed the remotes to colon keys; 0.2.3-alpha.3 moved the catalog
+      // to `remote.models`; 0.2.0 served it off `remote.session`. Read each
+      // without a hard `inject` so profiles on any host generation still start.
+      const models = remoteService<{ catalog(): Promise<RemoteResult<ModelCatalogLike>> }>(ctx, 'remote:models') ??
+        remoteService<{ catalog(): Promise<RemoteResult<ModelCatalogLike>> }>(ctx, 'remote.models')
       if (models !== undefined) return models.catalog()
       const session = remoteService<{ modelCatalog(): Promise<RemoteResult<ModelCatalogLike>> }>(ctx, 'remote.session')
       if (session === undefined) return { ok: false, error: { message: 'model catalog unavailable' } }
@@ -146,7 +152,12 @@ export function apply(ctx: ClientContextLike): void {
         name: 'plugins.row.config',
         key: 'dsh-usage-state#usage-state',
         locale: LOCALE_NS,
-        inject: () => ({ ...seat(), credentials: remoteService<CredentialsRemoteLike>(ctx, 'remote.credentials') }),
+        inject: () => ({
+          ...seat(),
+          credentials:
+            remoteService<CredentialsRemoteLike>(ctx, 'remote:credentials') ??
+            remoteService<CredentialsRemoteLike>(ctx, 'remote.credentials'),
+        }),
       },
       (props: SettingsSectionProps & PluginConfigViewProps) => props.view === 'summary'
         ? props.t('configSummary')

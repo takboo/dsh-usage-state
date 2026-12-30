@@ -19,6 +19,8 @@ export interface ProviderConfigEntry {
   baseUrl?: string
   /** Credential ref override for this provider. */
   apiKeyRef?: string
+  /** Secret Key credential ref override for signed AK/SK sources; pairs with `apiKeyRef`. */
+  secretKeyRef?: string
   /** Explicit organization Admin credential; never inherits inference refs. */
   adminKeyRef?: string
 }
@@ -40,6 +42,8 @@ export interface ModelConfigEntry {
 export interface SourceConfig {
   /** DSH credential ref to use instead of the source's built-in probe order. */
   apiKeyRef?: string
+  /** Secret Key credential ref override for signed AK/SK sources. */
+  secretKeyRef?: string
   /** Endpoint override (regional mirrors, self-hosted gateways). */
   baseUrl?: string
 }
@@ -152,10 +156,12 @@ function normalizeSources(value: unknown): Record<string, SourceConfig> {
     const config: SourceConfig = {}
     const apiKeyRef = cleanString(entry.apiKeyRef)
     if (apiKeyRef !== '') config.apiKeyRef = apiKeyRef
+    const secretKeyRef = cleanString(entry.secretKeyRef)
+    if (secretKeyRef !== '') config.secretKeyRef = secretKeyRef
     const baseUrl = cleanString(entry.baseUrl)
     if (baseUrl !== '') config.baseUrl = baseUrl
 
-    if (config.apiKeyRef !== undefined || config.baseUrl !== undefined) sources[id] = config
+    if (config.apiKeyRef !== undefined || config.secretKeyRef !== undefined || config.baseUrl !== undefined) sources[id] = config
   }
   return sources
 }
@@ -206,6 +212,8 @@ function normalizeProviders(value: unknown): Record<string, ProviderConfigEntry>
     if (baseUrl !== '') normalized.baseUrl = baseUrl
     const apiKeyRef = cleanString(entry.apiKeyRef)
     if (apiKeyRef !== '') normalized.apiKeyRef = apiKeyRef
+    const secretKeyRef = cleanString(entry.secretKeyRef)
+    if (secretKeyRef !== '') normalized.secretKeyRef = secretKeyRef
     const adminKeyRef = cleanString(entry.adminKeyRef)
     if (adminKeyRef !== '') normalized.adminKeyRef = adminKeyRef
 
@@ -276,6 +284,9 @@ const PROVIDER_HINTS: ReadonlyArray<{ sourceId: string; pattern: RegExp }> = [
   { sourceId: 'deepseek', pattern: /deepseek/ },
 ]
 
+/** Volcengine auto-detection accepts only these exact route ids (case-insensitive). */
+const VOLCENGINE_PROVIDER_IDS: ReadonlySet<string> = new Set(['volces', 'volcengine'])
+
 const HOST_HINTS: ReadonlyArray<{ sourceId: string; pattern: RegExp }> = [
   { sourceId: 'deepseek', pattern: /(^|\.)api\.deepseek\.com$/ },
   { sourceId: 'zai', pattern: /(^|\.)(api\.z\.ai|open\.bigmodel\.cn|bigmodel\.cn)$/ },
@@ -284,6 +295,7 @@ const HOST_HINTS: ReadonlyArray<{ sourceId: string; pattern: RegExp }> = [
   { sourceId: 'routerhub', pattern: /(^|\.)routerhub\.si$/ },
   { sourceId: 'opencode', pattern: /(^|\.)opencode\.ai$/ },
   { sourceId: 'sub2api', pattern: /(^|\.)(sub2api\.org|pincc\.ai)$/ },
+  { sourceId: 'volcengine', pattern: /(^|\.)(volces\.com|volcengineapi\.com)$/ },
 ]
 
 /** Exact official API host only: OpenAI-compatible gateway names do not count. */
@@ -311,6 +323,7 @@ export function isOfficialOpenAIEndpoint(baseUrl: string | undefined): boolean {
 export function suggestSourceId(providerId: string, baseUrl?: string): string | undefined {
   if (isOfficialOpenAIEndpoint(baseUrl)) return 'openai'
   const normalized = providerId.trim().toLowerCase()
+  if (VOLCENGINE_PROVIDER_IDS.has(normalized)) return 'volcengine'
   for (const hint of PROVIDER_HINTS) {
     if (hint.pattern.test(normalized)) return hint.sourceId
   }
